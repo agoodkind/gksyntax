@@ -2,7 +2,7 @@ module goodkind.io/gksyntax
 
 go 1.26.5
 
-toolchain go1.27.3
+toolchain go1.27.5
 
 require (
 	github.com/tree-sitter-grammars/tree-sitter-kotlin v1.1.0
