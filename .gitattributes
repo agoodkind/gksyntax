@@ -1,0 +1,2 @@
+# Exclude grammar sources copied from other projects from GitHub language statistics.
+treesitter/grammars/*/src/** linguist-vendored
