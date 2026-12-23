@@ -197,6 +197,10 @@ func (walk *walker) collectReadTargets(
 		scanArgs = args[1:]
 	}
 
+	if argv0 == sedArgv0 {
+		scanArgs = withoutEmptySedSuffix(scanArgs)
+	}
+
 	scan := newReadScan(argv0, scanArgs)
 	pathTokens, sawRecursive := scan.run()
 

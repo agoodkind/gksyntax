@@ -244,6 +244,12 @@ func dispatchSed(cmd Command, source []byte) []Embedding {
 			return nil
 		}
 
+		// BSD sed takes an empty backup suffix as the separate value of -i.
+		if arg.Text == "-i" && index+1 < len(cmd.Args) &&
+			cmd.Args[index+1].Resolvable && cmd.Args[index+1].Value == "" {
+			index++
+		}
+
 		index++
 	}
 
