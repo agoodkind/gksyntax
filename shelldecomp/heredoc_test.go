@@ -145,3 +145,22 @@ func TestHeredocBodyBelongsToItsReader(t *testing.T) {
 		t.Fatalf("region span text = %q, want %q", got, bash.Text)
 	}
 }
+
+func TestHeredocsReturnsBodyPositions(t *testing.T) {
+	command := "echo '<<X' <<< y; x \"$(cat <<A <<'B'\nEach\nA\nit's <<C\nB\n)\"\ncat <<D\nopen\n"
+	want := []string{"Each\n|A", "it's <<C\n|B", "open\n|"}
+	var got []string
+
+	for _, heredoc := range Heredocs(command) {
+		if command[heredoc.OperatorStart:heredoc.OperatorStart+2] != "<<" {
+			t.Fatalf("operator offset %d does not start a heredoc", heredoc.OperatorStart)
+		}
+
+		body := command[heredoc.BodyStart:heredoc.BodyEnd]
+		got = append(got, body+"|"+command[heredoc.BodyEnd:heredoc.End])
+	}
+
+	if !slices.Equal(got, want) {
+		t.Fatalf("heredocs = %q, want %q", got, want)
+	}
+}

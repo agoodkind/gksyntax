@@ -92,16 +92,12 @@ func parseShellOpts(
 		return opaqueDecomposition(source, LangShell)
 	}
 
-	grammar, ok := treesitter.GrammarForLanguage("bash")
+	parser, ok := newShellParser()
 	if !ok {
 		return opaqueDecomposition(source, LangShell)
 	}
 
-	parser := tree_sitter.NewParser()
 	defer parser.Close()
-	if err := parser.SetLanguage(grammar); err != nil {
-		return opaqueDecomposition(source, LangShell)
-	}
 
 	tree, heredocs := parseWithoutHeredocs(parser, source)
 	if tree == nil {
@@ -130,6 +126,23 @@ func parseShellOpts(
 	walk.attachHeredocs(heredocs)
 
 	return result
+}
+
+// newShellParser returns a parser for the bash grammar, or false when the
+// grammar is not available. The caller closes the parser.
+func newShellParser() (*tree_sitter.Parser, bool) {
+	grammar, ok := treesitter.GrammarForLanguage("bash")
+	if !ok {
+		return nil, false
+	}
+
+	parser := tree_sitter.NewParser()
+	if err := parser.SetLanguage(grammar); err != nil {
+		parser.Close()
+		return nil, false
+	}
+
+	return parser, true
 }
 
 // opaqueDecomposition builds a decomposition that holds nothing but a single

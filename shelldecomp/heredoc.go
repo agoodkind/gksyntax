@@ -38,6 +38,56 @@ const (
 	heredocMinimumRounds = 4
 )
 
+// Heredoc is the position of one heredoc in a shell command, as byte offsets.
+// The body is command[BodyStart:BodyEnd], and End is the offset after the
+// delimiter that closes it. BodyEnd equals End in an unterminated heredoc.
+type Heredoc struct {
+	OperatorStart uint
+	BodyStart     uint
+	BodyEnd       uint
+	End           uint
+}
+
+// Heredocs returns the position of each heredoc in a shell command, in source
+// order.
+//
+// The result includes heredocs inside command substitutions, but not text that
+// looks like a heredoc inside a body. It is empty when the command does not
+// contain a heredoc or cannot be parsed.
+//
+// Example command:
+//
+//	"cat <<E\nhi\nE\n"
+//
+// Result:
+//
+//	[]Heredoc{{OperatorStart: 4, BodyStart: 8, BodyEnd: 11, End: 12}}
+func Heredocs(command string) []Heredoc {
+	parser, ok := newShellParser()
+	if !ok {
+		return nil
+	}
+
+	defer parser.Close()
+
+	confirmed := confirmedHeredocs(parser, []byte(command))
+	positions := make([]Heredoc, 0, len(confirmed))
+
+	for _, document := range confirmed {
+		positions = append(
+			positions,
+			Heredoc{
+				OperatorStart: uint(document.operatorStart),
+				BodyStart:     uint(document.body.start),
+				BodyEnd:       uint(document.body.end),
+				End:           uint(document.body.delimiterEnd),
+			},
+		)
+	}
+
+	return positions
+}
+
 // heredoc is one heredoc redirect of a command.
 type heredoc struct {
 	operatorStart int
