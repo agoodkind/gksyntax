@@ -1,6 +1,7 @@
 package shelldecomp
 
 import (
+	"slices"
 	"strings"
 
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
@@ -155,7 +156,7 @@ func (walk *walker) sedInplaceWrite(command Command, args []rawArg, currentScope
 		return
 	}
 
-	walk.scriptToolWrites(command.Argv0, args, currentScope)
+	walk.scriptToolWrites(command.Argv0, withoutEmptySedSuffix(args), currentScope)
 }
 
 // awkInplaceWrite records awk's target files as write targets when the gawk
@@ -212,6 +213,20 @@ func hasInPlaceSedFlag(args []rawArg) bool {
 	}
 
 	return false
+}
+
+// withoutEmptySedSuffix drops the empty backup suffix that BSD sed takes as the
+// separate value of -i. The scanners would otherwise take the empty suffix as
+// the script and the real script as a file.
+func withoutEmptySedSuffix(args []rawArg) []rawArg {
+	for index := 1; index < len(args); index++ {
+		suffix := args[index]
+		if args[index-1].text == "-i" && suffix.resolvable && suffix.value == "" {
+			return slices.Delete(slices.Clone(args), index, index+1)
+		}
+	}
+
+	return args
 }
 
 // hasInPlaceAwkFlag reports whether awk's operands request the gawk in-place

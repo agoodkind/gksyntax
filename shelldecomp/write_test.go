@@ -1,6 +1,7 @@
 package shelldecomp
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -77,5 +78,37 @@ func TestRedirectedGrepKeepsReadAndWrite(t *testing.T) {
 	writes := resolvableWritePaths(decomposition)
 	if len(writes) != 1 || writes[0] != "/w/out.txt" {
 		t.Fatalf("write paths = %v, want [/w/out.txt]", writes)
+	}
+}
+
+func TestSedInplaceEmptySuffixWritesOnlyTheFile(t *testing.T) {
+	commands := []string{
+		`sed -i '' "s/,X='1'//" /tmp/run.py`,
+		`sed -i "" 's/a/b/' /tmp/run.py`,
+		`sed -i '' -e 's/a/b/' /tmp/run.py`,
+		`sed -E -i '' 's/a/b/' /tmp/run.py`,
+		`sed -i 's/a/b/' /tmp/run.py`,
+		`sed -i.bak 's/a/b/' /tmp/run.py`,
+	}
+	for _, command := range commands {
+		decomposition := Parse(command, "/w", "/home/u")
+
+		paths := resolvableWritePaths(decomposition)
+		if !slices.Equal(paths, []string{"/tmp/run.py"}) {
+			t.Errorf("%s: write paths = %v, want [/tmp/run.py]", command, paths)
+		}
+
+		for _, read := range decomposition.ReadTargets() {
+			if read.Path != "/tmp/run.py" {
+				t.Errorf("%s: read path = %q, want /tmp/run.py", command, read.Path)
+			}
+		}
+	}
+}
+
+func TestSedInplaceEmptySuffixKeepsScriptWrites(t *testing.T) {
+	_, writes := sedRegionTargets(t, `sed -i '' 's/a/b/w out.txt' file.txt`, "/w")
+	if !slices.Equal(writes, []string{"/w/out.txt"}) {
+		t.Fatalf("script write paths = %v, want [/w/out.txt]", writes)
 	}
 }
