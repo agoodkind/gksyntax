@@ -83,12 +83,12 @@ func TestHeredocCommandsMatchBash(t *testing.T) {
 		{
 			"command substitution in a word",
 			"git commit -m \"$(cat <<'E'\nit's Each\nE\n)\" && after",
-			[]string{"git", "after"},
+			[]string{"cat", "git", "after"},
 		},
 		{
 			"substitution closes after delimiter",
 			"echo $(cat <<E\nE)\nafter",
-			[]string{"echo", "after"},
+			[]string{"cat", "echo", "after"},
 		},
 		{"arithmetic shift", "echo $((1 << 2))\nafter", []string{"echo", "after"}},
 		{"here-string", "cat <<< E\nafter", []string{"cat", "after"}},

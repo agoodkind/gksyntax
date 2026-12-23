@@ -48,6 +48,10 @@ type walker struct {
 	resolver    FileResolver
 	visited     *visitedSet
 	nextScopeID int
+	// substitution identifies the substitution that the walk is in, and
+	// commandSubstitutions stores that ID for each recorded command.
+	substitution         uint
+	commandSubstitutions []uint
 }
 
 // Parse decomposes a shell command starting in baseCwd, using homeDir to
@@ -121,9 +125,14 @@ func parseShellOpts(
 		resolver:    resolver,
 		visited:     visited,
 		nextScopeID: 1,
+
+		substitution:         noSubstitution,
+		commandSubstitutions: nil,
 	}
 	walk.walkSequence(root, &currentScope)
-	walk.attachHeredocs(heredocs)
+	walk.attachHeredocs(root, heredocs)
+	walk.walkHeredocSubstitutions(parser, root, heredocs)
+	walk.walkHeredocBackticks(parser, root, heredocs)
 
 	return result
 }
@@ -205,6 +214,11 @@ func (walk *walker) walkNode(node *tree_sitter.Node, currentScope *scope, firstS
 		return
 	}
 
+	if isSubstitution(node) {
+		walk.walkSubstitution(node, currentScope)
+		return
+	}
+
 	if kind == kindRedirectedStatement {
 		walk.walkRedirected(node, currentScope, firstStage)
 		return
@@ -270,12 +284,34 @@ func (walk *walker) walkRedirected(node *tree_sitter.Node, currentScope *scope, 
 	// inner commands, cd effects, and targets are classified, then bind the
 	// redirects to the last command, which is what the redirect attaches to.
 	//
-	// A group ({ ...; }) or subshell body is left to the simple-command path
-	// below: its redirect applies to the whole group and is set up in the cwd
-	// before the group runs, so it must resolve against the unmutated scope. The
-	// simple path does not walk the group's inner cd, so the scope stays put.
+	// Bash opens the redirects of a group ({ ...; }), a subshell, or a loop
+	// before it runs the first command of the body. Those redirects resolve
+	// against the scope that exists before the body changes it.
 	var command Command
-	if kind := nodeKind(body.Kind()); kind == kindList || kind == kindPipeline {
+	kind := nodeKind(body.Kind())
+	if kind != kindCommand && kind != kindList && kind != kindPipeline {
+		command.Node = nodeFromTreeSitter(body, walk.source, LangShell)
+		walk.walkRedirectSubstitutions(node, currentScope)
+		walk.walkRedirects(node, command, currentScope)
+		walk.walkNode(body, currentScope, firstStage)
+
+		return
+	}
+
+	if kind == kindCommand {
+		walk.walkSubstitutions(node, currentScope)
+		argv0, args := extractCommand(body, walk.source, currentScope)
+		command = walk.buildCommand(body, argv0, args, currentScope)
+
+		if command.Kind == CommandKindNav && command.Argv0 == "cd" {
+			currentScope.applyCd(command.Args)
+			walk.recordCwd(body, currentScope)
+		}
+
+		walk.collectReadTargets(command, args, currentScope, firstStage)
+		walk.collectInlineWrites(command, args, currentScope)
+		walk.dispatchEmbedded(body, command, args, currentScope)
+	} else {
 		before := len(walk.result.commands)
 		walk.walkNode(body, currentScope, firstStage)
 		// Bind the redirect to the last command this body actually added, not to
@@ -285,27 +321,29 @@ func (walk *walker) walkRedirected(node *tree_sitter.Node, currentScope *scope, 
 		if len(walk.result.commands) > before {
 			command = walk.result.commands[len(walk.result.commands)-1]
 		}
-	} else {
-		argv0, args := extractCommand(body, walk.source, currentScope)
-		command = walk.buildCommand(body, argv0, args, currentScope)
 
-		if command.Kind == CommandKindNav && command.Argv0 == "cd" {
-			currentScope.applyCd(command.Args)
-			walk.result.recordCwd(body.StartByte(), currentScope.cwd)
-		}
-
-		walk.collectReadTargets(command, args, currentScope, firstStage)
-		walk.collectInlineWrites(command, args, currentScope)
-		walk.dispatchEmbedded(body, command, args, currentScope)
+		walk.walkRedirectSubstitutions(node, currentScope)
 	}
 
+	walk.walkRedirects(node, command, currentScope)
+}
+
+// walkRedirectSubstitutions walks the substitutions in the redirects of a
+// redirected_statement, without those in its body.
+func (walk *walker) walkRedirectSubstitutions(node *tree_sitter.Node, currentScope *scope) {
 	for index := range node.ChildCount() {
 		child := node.Child(index)
-		if child == nil {
-			continue
+		if child != nil && node.FieldNameForChild(uint32(index)) == "redirect" {
+			walk.walkSubstitutions(child, currentScope)
 		}
+	}
+}
 
-		if node.FieldNameForChild(uint32(index)) != "redirect" {
+// walkRedirects records the file of each redirect of a redirected_statement.
+func (walk *walker) walkRedirects(node *tree_sitter.Node, command Command, currentScope *scope) {
+	for index := range node.ChildCount() {
+		child := node.Child(index)
+		if child == nil || node.FieldNameForChild(uint32(index)) != "redirect" {
 			continue
 		}
 

@@ -95,8 +95,7 @@ type heredoc struct {
 	stripTabs     bool
 	body          heredocBody
 	// substituted reports that the operator is inside a command or process
-	// substitution. The walker treats a substitution as part of a word and
-	// records neither its commands nor its heredocs.
+	// substitution, where the closing character can follow the delimiter.
 	substituted bool
 }
 
@@ -197,7 +196,13 @@ func proposeHeredocs(source []byte, facts heredocFacts) ([]heredoc, []byte) {
 			continue
 		}
 
-		substituted := facts.substituted[start]
+		// The shorter body of a substitution comes first. The longer one could
+		// mask the end of the substitution, which the tree must contain.
+		substituted, decided := facts.substituted[start]
+		if !decided {
+			substituted = true
+		}
+
 		body := bodies.locate(delimiter, stripTabs, substituted)
 		proposed = append(
 			proposed,
@@ -218,8 +223,8 @@ func proposeHeredocs(source []byte, facts heredocFacts) ([]heredoc, []byte) {
 
 // confirmHeredocs returns the leading proposals that the placeholder tree
 // confirms and records in facts why the next one is wrong. A proposal is wrong
-// when its placeholder is not a redirect, or when its operator is inside a
-// substitution and the body ends at a different place under that rule.
+// when its placeholder is not a redirect. It is also wrong when the tree
+// disagrees with its substituted field and the body then ends elsewhere.
 func confirmHeredocs(
 	tree *tree_sitter.Tree,
 	source []byte,
@@ -237,18 +242,20 @@ func confirmHeredocs(
 			return proposed[:index]
 		}
 
-		if document.substituted || !insideSubstitution(token) {
+		substituted := insideSubstitution(token)
+		_, decided := facts.substituted[document.operatorStart]
+		if decided || substituted == document.substituted {
 			continue
 		}
 
-		facts.substituted[document.operatorStart] = true
-		proposed[index].substituted = true
+		facts.substituted[document.operatorStart] = substituted
+		proposed[index].substituted = substituted
 		body := scanHeredocBody(
 			source,
 			document.body.start,
 			document.delimiter,
 			document.stripTabs,
-			true,
+			substituted,
 		)
 		if body != document.body {
 			return proposed[:index]
@@ -470,13 +477,9 @@ func fill(text []byte, replacement byte) {
 // comes from the command that reads the body: an interpreter (python, bash)
 // parses the body as that language, and any other reader (cat) keeps the body
 // opaque. The outer shell never runs the body text.
-func (walk *walker) attachHeredocs(heredocs []heredoc) {
+func (walk *walker) attachHeredocs(root *tree_sitter.Node, heredocs []heredoc) {
 	for _, document := range heredocs {
-		if document.substituted {
-			continue
-		}
-
-		reader := walk.commandBefore(uint(document.operatorStart))
+		reader := walk.heredocReader(root, document)
 		readerScope := newScope(reader.Cwd, walk.homeDir, reader.ScopeID)
 		region := walk.buildEmbeddedRegion(
 			Embedding{
@@ -494,13 +497,17 @@ func (walk *walker) attachHeredocs(heredocs []heredoc) {
 	}
 }
 
-// commandBefore returns the command that starts last before an offset, or a
-// zero Command when none does.
-func (walk *walker) commandBefore(offset uint) Command {
+// heredocReader returns the command that reads a heredoc: the one that starts
+// last before the operator, in the same substitution. It returns a zero Command
+// when none does.
+func (walk *walker) heredocReader(root *tree_sitter.Node, document heredoc) Command {
 	var nearest Command
+	operator := uint(document.operatorStart)
+	substitution := enclosingSubstitution(root, operator)
 
-	for _, command := range walk.result.commands {
-		if command.Node == nil || command.Node.StartByte > offset {
+	for index, command := range walk.result.commands {
+		if command.Node == nil || command.Node.StartByte > operator ||
+			walk.commandSubstitutions[index] != substitution {
 			continue
 		}
 
