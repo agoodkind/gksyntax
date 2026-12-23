@@ -139,13 +139,14 @@ func (walk *walker) moduleSlot(
 
 // scriptSlot builds the program slot for python SCRIPT.py: the first bare
 // resolvable operand at or after start, resolved against the cwd. An absent or
-// unresolvable operand yields no slot rather than a fabricated path.
+// unresolvable operand yields no slot rather than a fabricated path. The operand
+// - means that python reads the program from standard input, not from a file.
 func (walk *walker) scriptSlot(
 	args []Word,
 	start int,
 	currentScope *scope,
 ) (pythonProgramSlot, bool) {
-	if start >= len(args) || !args[start].Resolvable {
+	if start >= len(args) || !args[start].Resolvable || args[start].Value == "-" {
 		return pythonProgramSlot{}, false
 	}
 

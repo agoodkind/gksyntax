@@ -103,7 +103,7 @@ func parseShellOpts(
 		return opaqueDecomposition(source, LangShell)
 	}
 
-	tree := parser.Parse(source, nil)
+	tree, heredocs := parseWithoutHeredocs(parser, source)
 	if tree == nil {
 		return opaqueDecomposition(source, LangShell)
 	}
@@ -127,6 +127,7 @@ func parseShellOpts(
 		nextScopeID: 1,
 	}
 	walk.walkSequence(root, &currentScope)
+	walk.attachHeredocs(heredocs)
 
 	return result
 }
@@ -237,8 +238,8 @@ func (walk *walker) walkPipeline(node *tree_sitter.Node, currentScope *scope) {
 
 // walkRedirected handles a redirected_statement: it classifies the body command
 // exactly as a bare command (its cwd effect, read targets, inline writes, and
-// embedded code), then records the redirects (output-redirect writes and a
-// heredoc body as an embedded region). The body collection must run here too,
+// embedded code), then records the file redirects. attachHeredocs records
+// heredoc bodies after the walk. The body collection must run here too,
 // because a redirected reader (grep x f > out) or writer (tee f < in) carries
 // its targets on the body command, not on the redirect.
 func (walk *walker) walkRedirected(node *tree_sitter.Node, currentScope *scope, firstStage bool) {
@@ -299,56 +300,15 @@ func (walk *walker) walkRedirected(node *tree_sitter.Node, currentScope *scope, 
 	}
 }
 
-// handleRedirect classifies one redirect child of a redirected_statement. A
-// file_redirect that names a destination file is a write target; a heredoc
-// redirect exposes its body as an embedded region consumed by the command.
+// handleRedirect records the file that one file_redirect child of a
+// redirected_statement reads or writes.
 func (walk *walker) handleRedirect(node *tree_sitter.Node, command Command, currentScope *scope) {
-	kind := nodeKind(node.Kind())
-	if kind == kindFileRedirect {
-		walk.handleFileReadRedirect(node, command, currentScope)
-		walk.handleFileRedirect(node, command, currentScope)
-
+	if nodeKind(node.Kind()) != kindFileRedirect {
 		return
 	}
 
-	if kind == kindHeredocRedirect {
-		walk.handleHeredoc(node, command, currentScope)
-		// A trailing output redirect (cat <<EOF >> log) parses as a file_redirect
-		// nested inside the heredoc_redirect, so descend to record its write.
-		for index := range node.ChildCount() {
-			child := node.Child(index)
-			if child == nil {
-				continue
-			}
-
-			if nodeKind(child.Kind()) == kindFileRedirect {
-				walk.handleFileRedirect(child, command, currentScope)
-			}
-		}
-	}
-}
-
-// handleHeredoc exposes a heredoc body as an embedded region whose language is
-// chosen by the consuming command: an interpreter (python, bash) parses the
-// body as that language, and any other consumer (cat) keeps the body opaque.
-// The body text is treated as data, never as live commands of the outer shell.
-func (walk *walker) handleHeredoc(node *tree_sitter.Node, command Command, currentScope *scope) {
-	body := childByKind(node, "heredoc_body")
-	if body == nil {
-		return
-	}
-
-	lang := heredocLang(command.Argv0)
-	embedding := Embedding{
-		StartByte: body.StartByte(),
-		EndByte:   body.EndByte(),
-		Text:      body.Utf8Text(walk.source),
-		Lang:      lang,
-		NewScope:  true,
-		AsCommand: false,
-	}
-	region := walk.buildEmbeddedRegion(embedding, currentScope)
-	walk.result.embedded = append(walk.result.embedded, region)
+	walk.handleFileReadRedirect(node, command, currentScope)
+	walk.handleFileRedirect(node, command, currentScope)
 }
 
 // heredocLangByArgv0 maps a heredoc-consuming command to the language of its
@@ -373,20 +333,4 @@ func heredocLang(argv0 string) Lang {
 	}
 
 	return lang
-}
-
-// childByKind returns the first child of a node with the given kind, or nil.
-func childByKind(node *tree_sitter.Node, kind string) *tree_sitter.Node {
-	for index := range node.ChildCount() {
-		child := node.Child(index)
-		if child == nil {
-			continue
-		}
-
-		if child.Kind() == kind {
-			return child
-		}
-	}
-
-	return nil
 }
