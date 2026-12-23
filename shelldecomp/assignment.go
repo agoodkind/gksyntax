@@ -9,6 +9,7 @@ import (
 // walkAssignment records a persistent shell variable assignment and updates
 // the current scope's literal assignment state.
 func (walk *walker) walkAssignment(node *tree_sitter.Node, currentScope *scope) {
+	walk.walkSubstitutions(node, currentScope)
 	assignment := extractAssignment(node, walk.source, currentScope.id)
 	walk.result.assigns = append(walk.result.assigns, assignment)
 	currentScope.applyAssignment(assignment)

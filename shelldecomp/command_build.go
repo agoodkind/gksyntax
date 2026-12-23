@@ -11,12 +11,13 @@ import (
 // firstStage reports whether the command is the first stage of its pipeline,
 // which decides whether a search command with no path operand reads stdin.
 func (walk *walker) walkCommand(node *tree_sitter.Node, currentScope *scope, firstStage bool) {
+	walk.walkSubstitutions(node, currentScope)
 	argv0, args := extractCommand(node, walk.source, currentScope)
 	command := walk.buildCommand(node, argv0, args, currentScope)
 
 	if command.Kind == CommandKindNav && command.Argv0 == "cd" {
 		currentScope.applyCd(command.Args)
-		walk.result.recordCwd(node.StartByte(), currentScope.cwd)
+		walk.recordCwd(node, currentScope)
 	}
 
 	walk.collectReadTargets(command, args, currentScope, firstStage)
@@ -52,8 +53,17 @@ func (walk *walker) buildCommand(
 		Node:              commandNode,
 	}
 	walk.result.commands = append(walk.result.commands, command)
+	walk.commandSubstitutions = append(walk.commandSubstitutions, walk.substitution)
 
 	return command
+}
+
+// recordCwd records the directory that a cd command sets for the text after it.
+// A cd inside a substitution does not affect that text.
+func (walk *walker) recordCwd(node *tree_sitter.Node, currentScope *scope) {
+	if walk.substitution == noSubstitution {
+		walk.result.recordCwd(node.StartByte(), currentScope.cwd)
+	}
 }
 
 func containingPipeline(node *tree_sitter.Node) (uint, uint) {
