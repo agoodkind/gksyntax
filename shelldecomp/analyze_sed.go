@@ -20,7 +20,7 @@ func init() {
 // command position rather than parsed by a grammar. A filename resolves against
 // the cwd; a command whose form is not understood is skipped, never guessed.
 func analyzeSed(in AnalyzerInput) ([]ReadTarget, []WriteTarget) {
-	scanner := &sedScanner{in: in, scope: scope{cwd: in.Cwd, homeDir: in.Home}}
+	scanner := &sedScanner{in: in, scope: newScope(in.Cwd, in.Home, 0)}
 	for line := range strings.SplitSeq(string(in.Source), "\n") {
 		scanner.scanLine(line)
 	}

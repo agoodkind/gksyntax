@@ -69,7 +69,7 @@ func init() {
 // block comment (including one spanning multiple lines) are skipped so that
 // text inside a comment is never mistaken for a live read or write statement.
 func analyzeAppleScript(in AnalyzerInput) ([]ReadTarget, []WriteTarget) {
-	collector := &appleScriptCollector{in: in, scope: scope{cwd: in.Cwd, homeDir: in.Home}}
+	collector := &appleScriptCollector{in: in, scope: newScope(in.Cwd, in.Home, 0)}
 	inBlockComment := false
 
 	for line := range strings.SplitSeq(string(in.Source), "\n") {

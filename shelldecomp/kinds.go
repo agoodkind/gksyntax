@@ -51,3 +51,23 @@ const (
 	opRedirectHereStr   redirectOp = "<<<"
 	opRedirectHeredocND redirectOp = "<<-"
 )
+
+// Node kinds that several foreign grammars share.
+const (
+	nodeIdentifier      = "identifier"
+	nodeAttribute       = "attribute"
+	nodeSubscript       = "subscript"
+	nodeCall            = "call"
+	nodeKeywordArgument = "keyword_argument"
+	nodeAssignment      = "assignment"
+	nodeForStatement    = "for_statement"
+)
+
+// Programs and options that several argument readers use.
+const (
+	gitProgram    = "git"
+	envProgram    = "env"
+	sudoProgram   = "sudo"
+	userOption    = "--user"
+	excludeOption = "--exclude"
+)

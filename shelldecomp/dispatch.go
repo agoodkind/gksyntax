@@ -26,6 +26,9 @@ type Embedding struct {
 	// Unresolved marks code that depends on a runtime value. Text has the source
 	// text, and the parser does not read it as code.
 	Unresolved bool
+	// Remote marks code that runs on another machine or in a container. Its paths
+	// are not paths of the local filesystem.
+	Remote bool
 }
 
 // Dispatcher inspects a classified command and returns the embedded code it
@@ -107,6 +110,7 @@ func (walk *walker) buildEmbeddedRegion(embedding Embedding, currentScope *scope
 		Unresolved: embedding.Unresolved,
 	}
 	region.Parsed = walk.parseEmbedding(embedding, currentScope)
+	walk.collectNestedDeletes(embedding, region.Parsed, currentScope)
 
 	return region
 }
@@ -158,28 +162,31 @@ func (walk *walker) analyzeGrammarlessEmbedding(
 	}
 
 	reads, writes := analyzer(AnalyzerInput{
-		Root:     nil,
-		Source:   []byte(embedding.Text),
-		Argv:     embedding.Argv,
-		Cwd:      currentScope.cwd,
-		Home:     walk.homeDir,
-		Resolver: walk.resolver,
-		Visited:  walk.visited,
-		Depth:    walk.depth - 1,
+		Root:         nil,
+		Source:       []byte(embedding.Text),
+		Argv:         embedding.Argv,
+		Cwd:          currentScope.cwd,
+		Home:         walk.homeDir,
+		Resolver:     walk.resolver,
+		Visited:      walk.visited,
+		Depth:        walk.depth - 1,
+		ReportDelete: nil,
 	})
 	for index := range writes {
 		writes[index].Origin = WriteOriginAnalysis
 	}
 
 	return &Decomposition{
-		source:   []byte(embedding.Text),
-		lang:     embedding.Lang,
-		commands: nil,
-		reads:    reads,
-		writes:   writes,
-		embedded: nil,
-		cwdSpans: nil,
-		opaque:   false,
+		source:        []byte(embedding.Text),
+		lang:          embedding.Lang,
+		commands:      nil,
+		reads:         reads,
+		writes:        writes,
+		deletes:       nil,
+		nestedDeletes: nil,
+		embedded:      nil,
+		cwdSpans:      nil,
+		opaque:        false,
 	}
 }
 
@@ -231,6 +238,7 @@ func flagValueEmbedding(cmd Command, flag string, lang Lang) []Embedding {
 				AsCommand:  false,
 				Argv:       nil,
 				Unresolved: false,
+				Remote:     false,
 			},
 		}
 	}

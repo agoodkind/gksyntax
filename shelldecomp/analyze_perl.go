@@ -139,7 +139,7 @@ func (collector *perlCollector) classifyTwoArg(pathNode *tree_sitter.Node) {
 // write target labeled "perl". An empty or unresolvable resolution is recorded
 // as a non-resolvable target rather than a fabricated path.
 func (collector *perlCollector) record(value string, node *tree_sitter.Node, isWrite bool) {
-	currentScope := scope{cwd: collector.in.Cwd, homeDir: collector.in.Home}
+	currentScope := newScope(collector.in.Cwd, collector.in.Home, 0)
 	resolved := currentScope.resolvePath(value)
 	resolvable := resolved != Unresolvable && resolved != ""
 	path := resolved

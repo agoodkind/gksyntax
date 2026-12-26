@@ -48,8 +48,18 @@ func shellEmbedding(words []Word, newScope bool) []Embedding {
 			AsCommand:  false,
 			Argv:       nil,
 			Unresolved: unresolved,
+			Remote:     false,
 		},
 	}
+}
+
+// remoteEmbedding marks code that does not run on the local filesystem.
+func remoteEmbedding(embeddings []Embedding) []Embedding {
+	for index := range embeddings {
+		embeddings[index].Remote = true
+	}
+
+	return embeddings
 }
 
 // expandedText returns the text of a word after the outer shell processes it.
@@ -101,6 +111,7 @@ func commandEmbedding(words []Word, newScope bool) []Embedding {
 			AsCommand:  true,
 			Argv:       nil,
 			Unresolved: false,
+			Remote:     false,
 		},
 	}
 }
@@ -217,14 +228,14 @@ func dispatchSSH(cmd Command, source []byte) []Embedding {
 				remote++
 			}
 
-			return shellEmbedding(cmd.Args[min(remote, len(cmd.Args)):], true)
+			return remoteEmbedding(shellEmbedding(cmd.Args[min(remote, len(cmd.Args)):], true))
 		case isOption:
 			// The rest of the group is the value unless the letter ends the group.
 			if strings.IndexAny(value, sshValueOptions) == len(value)-1 {
 				index++
 			}
 		case hostSeen:
-			return shellEmbedding(cmd.Args[index:], true)
+			return remoteEmbedding(shellEmbedding(cmd.Args[index:], true))
 		default:
 			hostSeen = true
 		}

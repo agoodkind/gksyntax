@@ -140,6 +140,7 @@ func dispatchSqlite3(cmd Command, source []byte) []Embedding {
 			AsCommand:  false,
 			Argv:       nil,
 			Unresolved: false,
+			Remote:     false,
 		},
 	}
 }
@@ -187,6 +188,7 @@ func dispatchAwk(cmd Command, source []byte) []Embedding {
 			AsCommand:  false,
 			Argv:       nil,
 			Unresolved: false,
+			Remote:     false,
 		},
 	}
 }
@@ -216,6 +218,7 @@ func dispatchJQ(cmd Command, source []byte) []Embedding {
 				AsCommand:  false,
 				Argv:       nil,
 				Unresolved: false,
+				Remote:     false,
 			},
 		}
 	}
@@ -267,6 +270,7 @@ func dispatchSed(cmd Command, source []byte) []Embedding {
 			AsCommand:  false,
 			Argv:       nil,
 			Unresolved: false,
+			Remote:     false,
 		},
 	}
 }
@@ -331,7 +335,7 @@ func dispatchDocker(cmd Command, source []byte) []Embedding {
 		return nil
 	}
 
-	return commandEmbedding(cmd.Args[commandStart:], true)
+	return remoteEmbedding(commandEmbedding(cmd.Args[commandStart:], true))
 }
 
 // skipDockerFlags returns the index of the image or container operand of a
@@ -366,7 +370,7 @@ var dockerValueFlags = map[string]bool{
 	"--env":     true,
 	"--volume":  true,
 	"--workdir": true,
-	"--user":    true,
+	userOption:  true,
 	"--name":    true,
 }
 
@@ -416,14 +420,16 @@ func parseForeign(
 
 	defer tree.Close()
 	result := &Decomposition{
-		source:   source,
-		lang:     lang,
-		commands: nil,
-		reads:    nil,
-		writes:   nil,
-		embedded: nil,
-		cwdSpans: nil,
-		opaque:   false,
+		source:        source,
+		lang:          lang,
+		commands:      nil,
+		reads:         nil,
+		writes:        nil,
+		deletes:       nil,
+		nestedDeletes: nil,
+		embedded:      nil,
+		cwdSpans:      nil,
+		opaque:        false,
 	}
 	if analyzer, found := lookupAnalyzer(lang); found {
 		input := AnalyzerInput{
@@ -435,6 +441,9 @@ func parseForeign(
 			Resolver: resolver,
 			Visited:  visited,
 			Depth:    depth,
+			ReportDelete: func(target DeleteTarget) {
+				result.addDeletes([]DeleteTarget{target})
+			},
 		}
 
 		result.reads, result.writes = analyzer(input)

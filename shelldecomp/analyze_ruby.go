@@ -46,7 +46,7 @@ var rubyAlwaysReadMethods = map[string]map[string]bool{
 // would displace the real read target the consumer's security gate depends
 // on.
 func analyzeRuby(in AnalyzerInput) ([]ReadTarget, []WriteTarget) {
-	collector := &rubyCollector{in: in, scope: scope{cwd: in.Cwd, homeDir: in.Home}}
+	collector := &rubyCollector{in: in, scope: newScope(in.Cwd, in.Home, 0)}
 	collector.walk(in.Root)
 
 	return collector.reads, collector.writes
@@ -71,7 +71,7 @@ func (collector *rubyCollector) walk(node *tree_sitter.Node) {
 		return
 	}
 
-	if node.Kind() == "call" {
+	if node.Kind() == nodeCall {
 		collector.classifyCall(node)
 	}
 

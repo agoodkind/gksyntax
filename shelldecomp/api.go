@@ -27,8 +27,12 @@ func (decomposition *Decomposition) ResolveWord(
 		}
 
 		assignments[assignment.Name] = assignmentValue{
-			value:      assignment.Value,
-			resolvable: assignment.Resolvable,
+			value:       assignment.Value,
+			resolvable:  assignment.Resolvable,
+			expanded:    nil,
+			conditional: false,
+			until:       0,
+			assignedAt:  0,
 		}
 	}
 

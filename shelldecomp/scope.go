@@ -3,6 +3,7 @@ package shelldecomp
 import (
 	"maps"
 	"path"
+	"slices"
 	"strings"
 
 	tree_sitter "github.com/tree-sitter/go-tree-sitter"
@@ -19,6 +20,8 @@ type scope struct {
 	cwd         string
 	homeDir     string
 	assignments map[string]assignmentValue
+	// changes contains the statements that set a variable to an unknown value.
+	changes *variableChanges
 }
 
 // newScope returns a scope rooted at baseCwd with the given home directory for
@@ -29,6 +32,7 @@ func newScope(baseCwd string, homeDir string, id int) scope {
 		cwd:         baseCwd,
 		homeDir:     homeDir,
 		assignments: make(map[string]assignmentValue),
+		changes:     nil,
 	}
 }
 
@@ -40,18 +44,55 @@ func (currentScope *scope) child(id int) scope {
 		cwd:         currentScope.cwd,
 		homeDir:     currentScope.homeDir,
 		assignments: cloneAssignments(currentScope.assignments),
+		changes:     currentScope.changes,
 	}
+}
+
+// applyNavigation updates the scope cwd for cd, pushd, and popd. The folder
+// stack is not modeled, and popd or a rotation makes the cwd unknown.
+func (currentScope *scope) applyNavigation(command Command) {
+	if command.Argv0 == "cd" {
+		currentScope.applyCd(command.Args, command.Node.StartByte)
+
+		return
+	}
+
+	target, found := firstNonFlag(command.Args)
+	if command.Argv0 == "popd" || !found || strings.HasPrefix(target.Text, "+") {
+		currentScope.cwd = Unresolvable
+
+		return
+	}
+
+	currentScope.applyCd(command.Args, command.Node.StartByte)
 }
 
 // applyCd updates the scope cwd for a cd command. An unresolvable argument, or
 // a relative argument against an unknown or already-unresolvable cwd, sets the
 // cwd to Unresolvable for the rest of the scope. A cd with no path argument
 // targets the home directory, matching the shell.
-func (currentScope *scope) applyCd(args []Word) {
+func (currentScope *scope) applyCd(args []Word, offset uint) {
+	// cd - returns to an earlier directory.
+	if slices.ContainsFunc(args, func(word Word) bool { return word.Text == "-" }) {
+		currentScope.cwd = Unresolvable
+
+		return
+	}
+
 	target, found := firstNonFlag(args)
 	if !found {
 		currentScope.cwd = currentScope.homeDir
 		return
+	}
+
+	// Read the operand again when it contains escapes, HOME, or joined quotes.
+	if !target.Resolvable || strings.Contains(target.Text, `\`) {
+		words := shellWords("cd "+target.Text, currentScope, offset)
+		if len(words) == 2 {
+			currentScope.cwd = currentScope.enter(words[1]).cwd
+
+			return
+		}
 	}
 
 	if !target.Resolvable {
@@ -249,6 +290,20 @@ func containsExpansion(text string) bool {
 type assignmentValue struct {
 	value      string
 	resolvable bool
+	// expanded is the value after the expansion of earlier variables. It is nil
+	// when the value depends on a runtime value.
+	expanded *string
+	// conditional reports an assignment that the shell can skip. The value is
+	// certain only before the offset until.
+	conditional bool
+	until       uint
+	// assignedAt is the offset of the assignment.
+	assignedAt uint
+}
+
+// appliesAt reports whether the value is certain at an offset in the source.
+func (assignment assignmentValue) appliesAt(offset uint) bool {
+	return !assignment.conditional || offset < assignment.until
 }
 
 // cloneAssignments copies scope-local assignment state for a child shell scope.
@@ -260,7 +315,12 @@ func cloneAssignments(in map[string]assignmentValue) map[string]assignmentValue 
 }
 
 // applyAssignment records assignment in the current scope.
-func (currentScope *scope) applyAssignment(assignment Assignment) {
+func (currentScope *scope) applyAssignment(
+	assignment Assignment,
+	expanded *string,
+	conditional bool,
+	until uint,
+) {
 	if currentScope.assignments == nil {
 		currentScope.assignments = make(map[string]assignmentValue)
 	}
@@ -270,8 +330,12 @@ func (currentScope *scope) applyAssignment(assignment Assignment) {
 	}
 
 	currentScope.assignments[assignment.Name] = assignmentValue{
-		value:      assignment.Value,
-		resolvable: assignment.Resolvable,
+		value:       assignment.Value,
+		resolvable:  assignment.Resolvable,
+		expanded:    expanded,
+		conditional: conditional,
+		until:       until,
+		assignedAt:  assignment.StartByte,
 	}
 }
 

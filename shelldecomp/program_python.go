@@ -218,5 +218,6 @@ func pythonEmbedding(text string, argv []string) Embedding {
 		AsCommand:  false,
 		Argv:       argv,
 		Unresolved: false,
+		Remote:     false,
 	}
 }

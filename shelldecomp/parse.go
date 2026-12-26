@@ -23,9 +23,12 @@ type Decomposition struct {
 	assigns  []Assignment
 	reads    []ReadTarget
 	writes   []WriteTarget
-	embedded []EmbeddedRegion
-	cwdSpans []cwdSpan
-	opaque   bool
+	deletes  []DeleteTarget
+	// nestedDeletes contains the deletes that come from embedded code.
+	nestedDeletes []DeleteTarget
+	embedded      []EmbeddedRegion
+	cwdSpans      []cwdSpan
+	opaque        bool
 }
 
 // cwdSpan records the cwd in effect from a byte offset onward within a scope.
@@ -78,15 +81,17 @@ func parseShellOpts(
 	visited *visitedSet,
 ) *Decomposition {
 	result := &Decomposition{
-		source:   source,
-		lang:     LangShell,
-		commands: nil,
-		assigns:  nil,
-		reads:    nil,
-		writes:   nil,
-		embedded: nil,
-		cwdSpans: nil,
-		opaque:   false,
+		source:        source,
+		lang:          LangShell,
+		commands:      nil,
+		assigns:       nil,
+		reads:         nil,
+		writes:        nil,
+		deletes:       nil,
+		nestedDeletes: nil,
+		embedded:      nil,
+		cwdSpans:      nil,
+		opaque:        false,
 	}
 	if depth <= 0 {
 		return opaqueDecomposition(source, LangShell)
@@ -116,6 +121,7 @@ func parseShellOpts(
 	}
 
 	currentScope := newScope(baseCwd, homeDir, 0)
+	currentScope.changes = findVariableChanges(root, source)
 	result.recordCwd(0, currentScope.cwd)
 	walk := &walker{
 		source:      source,
@@ -159,15 +165,17 @@ func newShellParser() (*tree_sitter.Parser, bool) {
 // the depth budget is exhausted.
 func opaqueDecomposition(source []byte, lang Lang) *Decomposition {
 	return &Decomposition{
-		source:   source,
-		lang:     lang,
-		commands: nil,
-		assigns:  nil,
-		reads:    nil,
-		writes:   nil,
-		embedded: nil,
-		cwdSpans: nil,
-		opaque:   true,
+		source:        source,
+		lang:          lang,
+		commands:      nil,
+		assigns:       nil,
+		reads:         nil,
+		writes:        nil,
+		deletes:       nil,
+		nestedDeletes: nil,
+		embedded:      nil,
+		cwdSpans:      nil,
+		opaque:        true,
 	}
 }
 
@@ -303,10 +311,12 @@ func (walk *walker) walkRedirected(node *tree_sitter.Node, currentScope *scope, 
 		argv0, args := extractCommand(body, walk.source, currentScope)
 		command = walk.buildCommand(body, argv0, args, currentScope)
 
-		if command.Kind == CommandKindNav && command.Argv0 == "cd" {
-			currentScope.applyCd(command.Args)
+		if command.Kind == CommandKindNav {
+			currentScope.applyNavigation(command)
 			walk.recordCwd(body, currentScope)
 		}
+
+		walk.collectDeletes(node, currentScope)
 
 		walk.collectReadTargets(command, args, currentScope, firstStage)
 		walk.collectInlineWrites(command, args, currentScope)

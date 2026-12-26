@@ -48,9 +48,9 @@ var pythonTaintWrapperFuncs = map[string]bool{
 // pythonBinderKinds are the node kinds that bind a value to a name or pattern, so
 // the taint fixpoint only revisits those rather than the whole tree each pass.
 var pythonBinderKinds = map[string]bool{
-	"assignment":    true,
-	"for_statement": true,
-	"for_in_clause": true,
+	nodeAssignment:   true,
+	nodeForStatement: true,
+	"for_in_clause":  true,
 }
 
 // pythonTaintUnionKinds are the expression kinds whose taint is the union of
@@ -72,12 +72,12 @@ var pythonTaintUnionKinds = map[string]bool{
 // `root = Path(".")` then `root.rglob(...)` resolve the directory.
 func (collector *pythonCollector) buildPathVars(root *tree_sitter.Node) {
 	var assignments []*tree_sitter.Node
-	collectKinds(root, map[string]bool{"assignment": true}, &assignments)
+	collectKinds(root, map[string]bool{nodeAssignment: true}, &assignments)
 
 	for _, assignment := range assignments {
 		left := assignment.ChildByFieldName("left")
 		right := assignment.ChildByFieldName("right")
-		if left == nil || right == nil || left.Kind() != "identifier" {
+		if left == nil || right == nil || left.Kind() != nodeIdentifier {
 			continue
 		}
 
@@ -100,7 +100,7 @@ func (collector *pythonCollector) pathBindingNode(right *tree_sitter.Node) *tree
 		return right
 	}
 
-	if right.Kind() != "call" {
+	if right.Kind() != nodeCall {
 		return nil
 	}
 
@@ -155,7 +155,7 @@ func (collector *pythonCollector) taintTargets(left *tree_sitter.Node, dirs []st
 		return false
 	}
 
-	if left.Kind() == "identifier" {
+	if left.Kind() == nodeIdentifier {
 		return collector.addTaint(left.Utf8Text(collector.in.Source), dirs)
 	}
 
@@ -195,19 +195,19 @@ func (collector *pythonCollector) taintDirs(node *tree_sitter.Node) []string {
 	}
 
 	kind := node.Kind()
-	if kind == "call" {
+	if kind == nodeCall {
 		return collector.callTaintDirs(node)
 	}
 
-	if kind == "identifier" {
+	if kind == nodeIdentifier {
 		return collector.enumTaint[node.Utf8Text(collector.in.Source)]
 	}
 
-	if kind == "attribute" {
+	if kind == nodeAttribute {
 		return collector.taintDirs(node.ChildByFieldName("object"))
 	}
 
-	if kind == "subscript" {
+	if kind == nodeSubscript {
 		return collector.taintDirs(node.ChildByFieldName("value"))
 	}
 
@@ -237,12 +237,12 @@ func (collector *pythonCollector) callTaintDirs(node *tree_sitter.Node) []string
 		return nil
 	}
 
-	if function.Kind() == "identifier" &&
+	if function.Kind() == nodeIdentifier &&
 		pythonTaintWrapperFuncs[function.Utf8Text(collector.in.Source)] {
 		return collector.taintDirs(positionalArg(arguments, 0))
 	}
 
-	if function.Kind() == "attribute" {
+	if function.Kind() == nodeAttribute {
 		object := function.ChildByFieldName("object")
 		attribute := function.ChildByFieldName("attribute")
 		if object != nil && attribute != nil &&
@@ -266,7 +266,7 @@ func (collector *pythonCollector) unionArgTaint(arguments *tree_sitter.Node) []s
 
 	for index := range arguments.NamedChildCount() {
 		child := arguments.NamedChild(index)
-		if child == nil || child.Kind() == "keyword_argument" {
+		if child == nil || child.Kind() == nodeKeywordArgument {
 			continue
 		}
 
@@ -283,7 +283,7 @@ func (collector *pythonCollector) unionArgTaint(arguments *tree_sitter.Node) []s
 func (collector *pythonCollector) sourceDir(node *tree_sitter.Node) ([]string, bool) {
 	function := node.ChildByFieldName("function")
 	arguments := node.ChildByFieldName("arguments")
-	if function == nil || function.Kind() != "attribute" {
+	if function == nil || function.Kind() != nodeAttribute {
 		return nil, false
 	}
 
@@ -325,7 +325,7 @@ func (collector *pythonCollector) resolveReceiverDir(object *tree_sitter.Node) [
 		return nil
 	}
 
-	if object.Kind() == "call" {
+	if object.Kind() == nodeCall {
 		if arg := pathConstructorArg(object, collector.in.Source); arg != nil {
 			return collector.resolvePathArg(arg)
 		}
@@ -333,7 +333,7 @@ func (collector *pythonCollector) resolveReceiverDir(object *tree_sitter.Node) [
 		return nil
 	}
 
-	if object.Kind() == "identifier" {
+	if object.Kind() == nodeIdentifier {
 		if bound, ok := collector.pathVars[object.Utf8Text(collector.in.Source)]; ok {
 			return collector.resolvePathArg(bound)
 		}
@@ -353,7 +353,7 @@ func (collector *pythonCollector) resolveDirArg(node *tree_sitter.Node) []string
 		return resolved
 	}
 
-	if node.Kind() == "identifier" {
+	if node.Kind() == nodeIdentifier {
 		if bound, ok := collector.pathVars[node.Utf8Text(collector.in.Source)]; ok {
 			return collector.resolvePathArg(bound)
 		}
@@ -384,7 +384,7 @@ func (collector *pythonCollector) globPatternDir(arguments *tree_sitter.Node) []
 		}
 	}
 
-	scope := scope{cwd: collector.in.Cwd, homeDir: collector.in.Home}
+	scope := newScope(collector.in.Cwd, collector.in.Home, 0)
 
 	return []string{scope.resolvePath(dir)}
 }
@@ -433,7 +433,7 @@ func (collector *pythonCollector) fstringPrefixDir(node *tree_sitter.Node) []str
 		dir = "/"
 	}
 
-	scope := scope{cwd: collector.in.Cwd, homeDir: collector.in.Home}
+	scope := newScope(collector.in.Cwd, collector.in.Home, 0)
 
 	return []string{scope.resolvePath(dir)}
 }

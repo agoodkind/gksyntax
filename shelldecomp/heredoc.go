@@ -491,6 +491,7 @@ func (walk *walker) attachHeredocs(root *tree_sitter.Node, heredocs []heredoc) {
 				AsCommand:  false,
 				Argv:       nil,
 				Unresolved: false,
+				Remote:     false,
 			},
 			&readerScope,
 		)

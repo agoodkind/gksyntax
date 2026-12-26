@@ -73,7 +73,7 @@ func init() {
 // first non-blank character is '.' is scanned as a dot command, and every
 // other line is rejoined for the SQL token scan.
 func analyzeSQL(in AnalyzerInput) ([]ReadTarget, []WriteTarget) {
-	collector := &sqlCollector{in: in, scope: scope{cwd: in.Cwd, homeDir: in.Home}}
+	collector := &sqlCollector{in: in, scope: newScope(in.Cwd, in.Home, 0)}
 	var sqlLines []string
 
 	for line := range strings.SplitSeq(string(in.Source), "\n") {

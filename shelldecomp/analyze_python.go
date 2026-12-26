@@ -43,7 +43,7 @@ var pythonWriteMethods = map[string]bool{
 // into a command line and recursed through the shell parser.
 var pythonSubprocessFuncs = map[string]bool{
 	"run":          true,
-	"call":         true,
+	nodeCall:       true,
 	"check_call":   true,
 	"check_output": true,
 	"Popen":        true,
@@ -65,14 +65,20 @@ var pythonSubprocessFuncs = map[string]bool{
 // resolves the walked directory as the read target.
 func analyzePython(in AnalyzerInput) ([]ReadTarget, []WriteTarget) {
 	collector := &pythonCollector{
-		in:        in,
-		pathVars:  map[string]*tree_sitter.Node{},
-		enumTaint: map[string][]string{},
-		seenRead:  map[string]bool{},
-		seenWrite: map[string]bool{},
+		in:               in,
+		pathVars:         map[string]*tree_sitter.Node{},
+		enumTaint:        map[string][]string{},
+		seenRead:         map[string]bool{},
+		seenWrite:        map[string]bool{},
+		reads:            nil,
+		writes:           nil,
+		imports:          map[string]string{},
+		assigned:         map[string]int{},
+		changesDirectory: false,
 	}
 	collector.buildPathVars(in.Root)
 	collector.buildEnumTaint(in.Root)
+	collector.buildDeleteFacts(in.Root)
 	collector.walk(in.Root)
 
 	return collector.reads, collector.writes
@@ -91,6 +97,11 @@ type pythonCollector struct {
 	enumTaint map[string][]string
 	seenRead  map[string]bool
 	seenWrite map[string]bool
+	// imports maps an imported name to its full name. assigned counts the
+	// statements that set a name.
+	imports          map[string]string
+	assigned         map[string]int
+	changesDirectory bool
 }
 
 // walk descends a node and its children, classifying each call it meets. It is a
@@ -101,8 +112,9 @@ func (collector *pythonCollector) walk(node *tree_sitter.Node) {
 		return
 	}
 
-	if node.Kind() == "call" {
+	if node.Kind() == nodeCall {
 		collector.classifyCall(node)
+		collector.classifyDelete(node)
 	}
 
 	for index := range node.ChildCount() {
@@ -121,12 +133,12 @@ func (collector *pythonCollector) classifyCall(node *tree_sitter.Node) {
 		return
 	}
 
-	if function.Kind() == "identifier" {
+	if function.Kind() == nodeIdentifier {
 		collector.classifyNamedCall(function.Utf8Text(collector.in.Source), arguments)
 		return
 	}
 
-	if function.Kind() == "attribute" {
+	if function.Kind() == nodeAttribute {
 		collector.classifyAttributeCall(function, arguments)
 	}
 }
@@ -297,6 +309,7 @@ func (collector *pythonCollector) recurseOsSystem(arguments *tree_sitter.Node) {
 	}
 
 	collector.recurseCommandLine(commandLine)
+	collector.commandDeletes(commandLine, arguments)
 }
 
 // recurseSubprocess reconstructs the command line of a subprocess call from its
@@ -304,6 +317,8 @@ func (collector *pythonCollector) recurseOsSystem(arguments *tree_sitter.Node) {
 // A first argument that is not a list of literals (a shell=True string, a
 // variable) is dropped rather than guessed.
 func (collector *pythonCollector) recurseSubprocess(arguments *tree_sitter.Node) {
+	collector.commandDeletes(collector.subprocessLine(arguments), arguments)
+
 	listNode := firstPositionalList(arguments)
 	if listNode == nil {
 		return
@@ -399,7 +414,7 @@ func (collector *pythonCollector) resolveReadNodes(node *tree_sitter.Node) []str
 		return literal
 	}
 
-	if node.Kind() == "identifier" {
+	if node.Kind() == nodeIdentifier {
 		if bound, ok := collector.pathVars[node.Utf8Text(collector.in.Source)]; ok {
 			if resolved := collector.resolvePathArg(bound); len(resolved) > 0 {
 				return resolved
@@ -417,7 +432,7 @@ func (collector *pythonCollector) resolveReadNodes(node *tree_sitter.Node) []str
 // addArgvReads records every argv entry as a read target, used by a bare
 // fileinput.input() that reads the files named on the program's command line.
 func (collector *pythonCollector) addArgvReads() {
-	scope := scope{cwd: collector.in.Cwd, homeDir: collector.in.Home}
+	scope := newScope(collector.in.Cwd, collector.in.Home, 0)
 	for _, value := range collector.in.Argv {
 		resolved := scope.resolvePath(value)
 		collector.reads = append(collector.reads, collector.readTargetRaw(resolved, value))
@@ -433,12 +448,12 @@ func (collector *pythonCollector) resolvePathArg(node *tree_sitter.Node) []strin
 		return nil
 	}
 
-	scope := scope{cwd: collector.in.Cwd, homeDir: collector.in.Home}
+	scope := newScope(collector.in.Cwd, collector.in.Home, 0)
 	if value, ok := stringLiteralValue(node, collector.in.Source); ok {
 		return []string{scope.resolvePath(value)}
 	}
 
-	if node.Kind() == "subscript" {
+	if node.Kind() == nodeSubscript {
 		return collector.resolveArgvSubscript(node, scope)
 	}
 
@@ -534,7 +549,7 @@ func positionalArg(arguments *tree_sitter.Node, n int) *tree_sitter.Node {
 
 	for index := range arguments.NamedChildCount() {
 		child := arguments.NamedChild(index)
-		if child == nil || child.Kind() == "keyword_argument" {
+		if child == nil || child.Kind() == nodeKeywordArgument {
 			continue
 		}
 
@@ -560,7 +575,7 @@ func openMode(arguments *tree_sitter.Node, source []byte) string {
 
 	for index := range arguments.NamedChildCount() {
 		child := arguments.NamedChild(index)
-		if child == nil || child.Kind() != "keyword_argument" {
+		if child == nil || child.Kind() != nodeKeywordArgument {
 			continue
 		}
 
@@ -624,7 +639,7 @@ func firstPositionalList(arguments *tree_sitter.Node) *tree_sitter.Node {
 // method reads or writes. A receiver that is not a Path constructor call returns
 // nil.
 func pathConstructorArg(object *tree_sitter.Node, source []byte) *tree_sitter.Node {
-	if object == nil || object.Kind() != "call" {
+	if object == nil || object.Kind() != nodeCall {
 		return nil
 	}
 
@@ -644,11 +659,11 @@ func pathConstructorArg(object *tree_sitter.Node, source []byte) *tree_sitter.No
 // isPathConstructor reports whether a call's function names the pathlib Path
 // constructor, as the bare Path or the attribute pathlib.Path.
 func isPathConstructor(function *tree_sitter.Node, source []byte) bool {
-	if function.Kind() == "identifier" {
+	if function.Kind() == nodeIdentifier {
 		return function.Utf8Text(source) == "Path"
 	}
 
-	if function.Kind() == "attribute" {
+	if function.Kind() == nodeAttribute {
 		attributeNode := function.ChildByFieldName("attribute")
 		if attributeNode == nil {
 			return false
@@ -663,11 +678,11 @@ func isPathConstructor(function *tree_sitter.Node, source []byte) bool {
 // isArgvExpression reports whether a node is the sys.argv attribute or a bare
 // argv identifier, the receiver of an argv subscript.
 func isArgvExpression(node *tree_sitter.Node, source []byte) bool {
-	if node.Kind() == "identifier" {
+	if node.Kind() == nodeIdentifier {
 		return node.Utf8Text(source) == "argv"
 	}
 
-	if node.Kind() == "attribute" {
+	if node.Kind() == nodeAttribute {
 		object := node.ChildByFieldName("object")
 		attributeNode := node.ChildByFieldName("attribute")
 		if object == nil || attributeNode == nil {
