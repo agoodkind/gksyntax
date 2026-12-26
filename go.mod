@@ -24,6 +24,7 @@ require (
 	github.com/tree-sitter/tree-sitter-rust v0.24.2
 	github.com/tree-sitter/tree-sitter-scala v0.26.15
 	github.com/tree-sitter/tree-sitter-typescript v0.23.2
+	mvdan.cc/sh/v3 v3.15.0
 )
 
 require github.com/mattn/go-pointer v0.0.1 // indirect
