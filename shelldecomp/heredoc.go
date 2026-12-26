@@ -483,13 +483,14 @@ func (walk *walker) attachHeredocs(root *tree_sitter.Node, heredocs []heredoc) {
 		readerScope := newScope(reader.Cwd, walk.homeDir, reader.ScopeID)
 		region := walk.buildEmbeddedRegion(
 			Embedding{
-				StartByte: uint(document.body.start),
-				EndByte:   uint(document.body.end),
-				Text:      string(walk.source[document.body.start:document.body.end]),
-				Lang:      heredocLang(reader.Argv0),
-				NewScope:  true,
-				AsCommand: false,
-				Argv:      nil,
+				StartByte:  uint(document.body.start),
+				EndByte:    uint(document.body.end),
+				Text:       string(walk.source[document.body.start:document.body.end]),
+				Lang:       heredocLang(reader.Argv0),
+				NewScope:   true,
+				AsCommand:  false,
+				Argv:       nil,
+				Unresolved: false,
 			},
 			&readerScope,
 		)

@@ -210,12 +210,13 @@ func pythonArgv(args []Word, start int) []string {
 // -c value or off-disk script bytes), not a span of the outer command source.
 func pythonEmbedding(text string, argv []string) Embedding {
 	return Embedding{
-		StartByte: 0,
-		EndByte:   0,
-		Text:      text,
-		Lang:      LangPython,
-		NewScope:  true,
-		AsCommand: false,
-		Argv:      argv,
+		StartByte:  0,
+		EndByte:    0,
+		Text:       text,
+		Lang:       LangPython,
+		NewScope:   true,
+		AsCommand:  false,
+		Argv:       argv,
+		Unresolved: false,
 	}
 }

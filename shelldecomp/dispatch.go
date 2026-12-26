@@ -1,7 +1,6 @@
 package shelldecomp
 
 import (
-	"slices"
 	"strings"
 	"sync"
 
@@ -24,6 +23,9 @@ type Embedding struct {
 	// so an analyzer can resolve sys.argv[N] references inside the program. It is
 	// empty for embeddings whose language takes no argv (a heredoc, a -c shell).
 	Argv []string
+	// Unresolved marks code that depends on a runtime value. Text has the source
+	// text, and the parser does not read it as code.
+	Unresolved bool
 }
 
 // Dispatcher inspects a classified command and returns the embedded code it
@@ -75,12 +77,13 @@ func (walk *walker) dispatchEmbedded(
 	_ = args
 	embeddings, handled := walk.pythonEmbeddings(command, currentScope)
 	if !handled {
-		dispatcher, found := lookupDispatcher(command.Argv0)
-		if !found {
-			return
+		if dispatcher, found := lookupDispatcher(command.Argv0); found {
+			embeddings = dispatcher(command, walk.source)
 		}
 
-		embeddings = dispatcher(command, walk.source)
+		if len(embeddings) == 0 && !isShellInterpreter(command.Argv0) {
+			embeddings = dispatchWrappedShell(command)
+		}
 	}
 
 	for _, embedding := range embeddings {
@@ -95,12 +98,13 @@ func (walk *walker) dispatchEmbedded(
 // a consumer still sees that foreign code lives there.
 func (walk *walker) buildEmbeddedRegion(embedding Embedding, currentScope *scope) EmbeddedRegion {
 	region := EmbeddedRegion{
-		Lang:      embedding.Lang,
-		StartByte: embedding.StartByte,
-		EndByte:   embedding.EndByte,
-		Text:      embedding.Text,
-		Parsed:    nil,
-		NewScope:  embedding.NewScope,
+		Lang:       embedding.Lang,
+		StartByte:  embedding.StartByte,
+		EndByte:    embedding.EndByte,
+		Text:       embedding.Text,
+		Parsed:     nil,
+		NewScope:   embedding.NewScope,
+		Unresolved: embedding.Unresolved,
 	}
 	region.Parsed = walk.parseEmbedding(embedding, currentScope)
 
@@ -112,7 +116,7 @@ func (walk *walker) buildEmbeddedRegion(embedding Embedding, currentScope *scope
 // language parses with its own grammar when one is registered; a language with
 // no grammar returns nil so the region stays located but unparsed.
 func (walk *walker) parseEmbedding(embedding Embedding, currentScope *scope) *Decomposition {
-	if walk.depth <= 1 {
+	if walk.depth <= 1 || embedding.Unresolved {
 		return nil
 	}
 
@@ -219,12 +223,14 @@ func flagValueEmbedding(cmd Command, flag string, lang Lang) []Embedding {
 
 		return []Embedding{
 			{
-				StartByte: 0,
-				EndByte:   0,
-				Text:      value.Value,
-				Lang:      lang,
-				NewScope:  true,
-				AsCommand: false,
+				StartByte:  0,
+				EndByte:    0,
+				Text:       value.Value,
+				Lang:       lang,
+				NewScope:   true,
+				AsCommand:  false,
+				Argv:       nil,
+				Unresolved: false,
 			},
 		}
 	}
@@ -232,75 +238,15 @@ func flagValueEmbedding(cmd Command, flag string, lang Lang) []Embedding {
 	return nil
 }
 
-// trailingEmbedding takes the last literal operand as embedded code, used for
-// ssh host '<cmd>' and similar shapes where the script is the final argument.
-func trailingEmbedding(cmd Command, lang Lang, newScope bool, asCommand bool) []Embedding {
-	for _, arg := range slices.Backward(cmd.Args) {
-		if strings.HasPrefix(arg.Text, "-") {
-			continue
-		}
-
-		if !arg.Resolvable {
-			return nil
-		}
-
-		return []Embedding{
-			{
-				StartByte: 0,
-				EndByte:   0,
-				Text:      arg.Value,
-				Lang:      lang,
-				NewScope:  newScope,
-				AsCommand: asCommand,
-			},
-		}
-	}
-
-	return nil
-}
-
-// firstPositionalEmbedding takes the first literal non-flag operand as embedded
-// code, used for xargs <cmd> and parallel <cmd> where the command follows the
+// firstPositional returns the operands from the first one that is not a flag,
+// used for xargs <cmd> and parallel <cmd> where the command follows the
 // wrapper's own flags.
-func firstPositionalEmbedding(cmd Command, lang Lang, newScope bool, asCommand bool) []Embedding {
+func firstPositional(cmd Command) []Word {
 	for index := range cmd.Args {
-		arg := cmd.Args[index]
-		if strings.HasPrefix(arg.Text, "-") {
-			continue
-		}
-
-		if !arg.Resolvable {
-			return nil
-		}
-
-		rest := joinFrom(cmd.Args, index)
-
-		return []Embedding{
-			{
-				StartByte: 0,
-				EndByte:   0,
-				Text:      rest,
-				Lang:      lang,
-				NewScope:  newScope,
-				AsCommand: asCommand,
-			},
+		if !strings.HasPrefix(cmd.Args[index].Text, "-") {
+			return cmd.Args[index:]
 		}
 	}
 
 	return nil
-}
-
-// joinFrom joins the literal text of operands from start onward into a single
-// command line, used to reconstruct a wrapped command from its tokens.
-func joinFrom(args []Word, start int) string {
-	parts := make([]string, 0, len(args)-start)
-	for index := start; index < len(args); index++ {
-		if !args[index].Resolvable {
-			return strings.Join(parts, " ")
-		}
-
-		parts = append(parts, args[index].Value)
-	}
-
-	return strings.Join(parts, " ")
 }

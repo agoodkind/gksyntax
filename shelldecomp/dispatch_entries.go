@@ -17,11 +17,13 @@ func init() {
 }
 
 // registerShellEmbedders installs dispatchers for commands that run shell code:
-// the -c interpreters, ssh, xargs, find, docker, and parallel.
+// the shell interpreters, eval, ssh, xargs, find, docker, and parallel.
 func registerShellEmbedders() {
-	Register("bash", dispatchShellDashC)
-	Register("sh", dispatchShellDashC)
-	Register("zsh", dispatchShellDashC)
+	for _, interpreter := range shellInterpreters {
+		Register(interpreter, dispatchShell)
+	}
+
+	Register(evalBuiltin, dispatchEval)
 	Register("ssh", dispatchSSH)
 	Register("xargs", dispatchXargs)
 	Register("find", dispatchFindExec)
@@ -52,31 +54,18 @@ func registerMiniLanguageEmbedders() {
 	Register("sed", dispatchSed)
 }
 
-// dispatchShellDashC extracts a -c shell script as a new-scope shell embedding.
-func dispatchShellDashC(cmd Command, source []byte) []Embedding {
-	_ = source
-	return flagValueEmbedding(cmd, "-c", LangShell)
-}
-
-// dispatchSSH extracts the trailing remote command of ssh as a new-scope shell
-// embedding, since the remote shell runs in its own working directory.
-func dispatchSSH(cmd Command, source []byte) []Embedding {
-	_ = source
-	return trailingEmbedding(cmd, LangShell, true, false)
-}
-
 // dispatchXargs extracts the wrapped command of xargs as a shared-scope shell
 // command embedding, since xargs runs the command in the same directory.
 func dispatchXargs(cmd Command, source []byte) []Embedding {
 	_ = source
-	return firstPositionalEmbedding(cmd, LangShell, false, true)
+	return commandEmbedding(firstPositional(cmd), false)
 }
 
-// dispatchParallel extracts the wrapped command of parallel as a shared-scope
-// shell command embedding.
+// dispatchParallel extracts the wrapped command of parallel as shared-scope
+// shell text, since parallel passes the joined command to a shell.
 func dispatchParallel(cmd Command, source []byte) []Embedding {
 	_ = source
-	return firstPositionalEmbedding(cmd, LangShell, false, true)
+	return shellEmbedding(firstPositional(cmd), false)
 }
 
 // dispatchPerlDashE extracts a perl -e script as a Perl embedding, which has no
@@ -143,12 +132,14 @@ func dispatchSqlite3(cmd Command, source []byte) []Embedding {
 
 	return []Embedding{
 		{
-			StartByte: 0,
-			EndByte:   0,
-			Text:      sql.Value,
-			Lang:      LangSQL,
-			NewScope:  true,
-			AsCommand: false,
+			StartByte:  0,
+			EndByte:    0,
+			Text:       sql.Value,
+			Lang:       LangSQL,
+			NewScope:   true,
+			AsCommand:  false,
+			Argv:       nil,
+			Unresolved: false,
 		},
 	}
 }
@@ -188,12 +179,14 @@ func dispatchAwk(cmd Command, source []byte) []Embedding {
 
 	return []Embedding{
 		{
-			StartByte: 0,
-			EndByte:   0,
-			Text:      program.Value,
-			Lang:      LangAwk,
-			NewScope:  true,
-			AsCommand: false,
+			StartByte:  0,
+			EndByte:    0,
+			Text:       program.Value,
+			Lang:       LangAwk,
+			NewScope:   true,
+			AsCommand:  false,
+			Argv:       nil,
+			Unresolved: false,
 		},
 	}
 }
@@ -215,12 +208,14 @@ func dispatchJQ(cmd Command, source []byte) []Embedding {
 
 		return []Embedding{
 			{
-				StartByte: 0,
-				EndByte:   0,
-				Text:      arg.Value,
-				Lang:      LangJQ,
-				NewScope:  true,
-				AsCommand: false,
+				StartByte:  0,
+				EndByte:    0,
+				Text:       arg.Value,
+				Lang:       LangJQ,
+				NewScope:   true,
+				AsCommand:  false,
+				Argv:       nil,
+				Unresolved: false,
 			},
 		}
 	}
@@ -264,67 +259,51 @@ func dispatchSed(cmd Command, source []byte) []Embedding {
 
 	return []Embedding{
 		{
-			StartByte: 0,
-			EndByte:   0,
-			Text:      program.Value,
-			Lang:      LangSed,
-			NewScope:  true,
-			AsCommand: false,
+			StartByte:  0,
+			EndByte:    0,
+			Text:       program.Value,
+			Lang:       LangSed,
+			NewScope:   true,
+			AsCommand:  false,
+			Argv:       nil,
+			Unresolved: false,
 		},
 	}
 }
 
-// dispatchFindExec extracts the command run by find -exec or -execdir as a
-// shared-scope shell command embedding. The command spans the tokens after
-// -exec up to the terminator ; or +; the {} placeholder is dropped.
+// findExecActions are the find actions that run a command.
+var findExecActions = map[string]bool{
+	"-exec":    true,
+	"-execdir": true,
+	"-ok":      true,
+	"-okdir":   true,
+}
+
+// dispatchFindExec extracts each command that find runs as a shared-scope shell
+// command embedding. A command spans the tokens after the action up to the
+// terminator ; or +, without the {} placeholder.
 func dispatchFindExec(cmd Command, source []byte) []Embedding {
 	_ = source
-	start := -1
 
-	for index := range cmd.Args {
-		if cmd.Args[index].Text == "-exec" || cmd.Args[index].Text == "-execdir" {
-			start = index + 1
-			break
+	var embeddings []Embedding
+
+	words := make([]Word, 0, len(cmd.Args))
+	insideAction := false
+
+	for _, word := range cmd.Args {
+		switch {
+		case !insideAction:
+			insideAction = findExecActions[word.Text]
+		case word.Value == ";" || word.Text == "\\;" || word.Text == "+":
+			embeddings = append(embeddings, commandEmbedding(words, false)...)
+			words = words[:0]
+			insideAction = false
+		case word.Text != "{}":
+			words = append(words, word)
 		}
 	}
 
-	if start < 0 {
-		return nil
-	}
-
-	parts := make([]string, 0)
-
-	for index := start; index < len(cmd.Args); index++ {
-		token := cmd.Args[index].Text
-		if token == ";" || token == "\\;" || token == "+" {
-			break
-		}
-
-		if token == "{}" {
-			continue
-		}
-
-		if !cmd.Args[index].Resolvable {
-			return nil
-		}
-
-		parts = append(parts, cmd.Args[index].Value)
-	}
-
-	if len(parts) == 0 {
-		return nil
-	}
-
-	return []Embedding{
-		{
-			StartByte: 0,
-			EndByte:   0,
-			Text:      strings.Join(parts, " "),
-			Lang:      LangShell,
-			NewScope:  false,
-			AsCommand: true,
-		},
-	}
+	return append(embeddings, commandEmbedding(words, false)...)
 }
 
 // dispatchDocker extracts the command run inside a container by docker run or
@@ -352,30 +331,7 @@ func dispatchDocker(cmd Command, source []byte) []Embedding {
 		return nil
 	}
 
-	parts := make([]string, 0)
-
-	for argIndex := commandStart; argIndex < len(cmd.Args); argIndex++ {
-		if !cmd.Args[argIndex].Resolvable {
-			return nil
-		}
-
-		parts = append(parts, cmd.Args[argIndex].Value)
-	}
-
-	if len(parts) == 0 {
-		return nil
-	}
-
-	return []Embedding{
-		{
-			StartByte: 0,
-			EndByte:   0,
-			Text:      strings.Join(parts, " "),
-			Lang:      LangShell,
-			NewScope:  true,
-			AsCommand: true,
-		},
-	}
+	return commandEmbedding(cmd.Args[commandStart:], true)
 }
 
 // skipDockerFlags returns the index of the image or container operand of a
