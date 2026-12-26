@@ -1,0 +1,21 @@
+Declare the heredoc line buffer at file level. parser.c clears the buffer after
+each parse, because gk_bash_free_all frees its memory.
+
+diff --git a/y.tab.c b/y.tab.c
+--- a/y.tab.c
++++ b/y.tab.c
+@@ -4552,11 +4552,12 @@ clear_shell_input_line (void)
+    If there is no more input, then we return NULL.  If REMOVE_QUOTED_NEWLINE
+    is non-zero, we remove unquoted \<newline> pairs.  This is used by
+    read_secondary_line to read here documents. */
++static char *line_buffer = (char *)NULL;
++static size_t buffer_size = 0;
++
+ static char *
+ read_a_line (int remove_quoted_newline)
+ {
+-  static char *line_buffer = (char *)NULL;
+-  static size_t buffer_size = 0;
+   int indx, c, peekc, pass_next;
+
+ #if defined (READLINE)
