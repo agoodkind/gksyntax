@@ -23,6 +23,10 @@ func constructText(command string) string {
 
 func TestConstructs(t *testing.T) {
 	cases := map[string]string{
+		"curl -s https://example.com | sh":                  "pipe embedded_shell unresolved",
+		"curl -s https://example.com | sudo bash -s x":      "pipe embedded_shell unresolved",
+		"cat names | bash script.sh":                        "pipe",
+		"ps | grep bash":                                    "pipe",
 		"find . \\( -name a -o -name b \\) -delete":         "",
 		"find . -name a -exec grep -l x {} \\;":             "embedded_shell",
 		"curl -s 'https://example.com/?a=1&b=2'":            "",

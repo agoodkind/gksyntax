@@ -82,7 +82,19 @@ func constructsAt(command string, depth int) []Construct {
 		result = found
 	}
 
-	for _, region := range Parse(command, "", "").EmbeddedRegions() {
+	decomposition := Parse(command, "", "")
+
+	for _, parsed := range decomposition.Commands() {
+		if readsPipelineCommands(parsed) {
+			result = append(
+				result,
+				Construct{Kind: ConstructEmbeddedShell, Name: ""},
+				Construct{Kind: ConstructUnresolved, Name: ""},
+			)
+		}
+	}
+
+	for _, region := range decomposition.EmbeddedRegions() {
 		if region.Lang != LangShell {
 			continue
 		}
@@ -98,6 +110,27 @@ func constructsAt(command string, depth int) []Construct {
 	}
 
 	return result
+}
+
+// readsPipelineCommands reports a shell in a pipeline that runs the text from
+// its standard input. That text is known only when the pipeline runs.
+//
+//   - curl URL | sh and curl URL | sudo bash -s value return true.
+//   - cat names | bash script.sh returns false.
+func readsPipelineCommands(command Command) bool {
+	if command.PipelineEndByte == 0 || !isShellInterpreter(command.Argv0) {
+		return false
+	}
+
+	for _, arg := range command.Args {
+		if arg.Value == "-s" {
+			return true
+		}
+	}
+
+	script, _ := shellCommandString(command.Argv0, command.Args)
+
+	return script == nil
 }
 
 // readerConstructs reports false when either parser of a shell rejects the
