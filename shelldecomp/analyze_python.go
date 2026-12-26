@@ -75,10 +75,12 @@ func analyzePython(in AnalyzerInput) ([]ReadTarget, []WriteTarget) {
 		imports:          map[string]string{},
 		assigned:         map[string]int{},
 		changesDirectory: false,
+		bindings:         map[string]*tree_sitter.Node{},
 	}
 	collector.buildPathVars(in.Root)
 	collector.buildEnumTaint(in.Root)
 	collector.buildDeleteFacts(in.Root)
+	collector.buildBindings(in.Root)
 	collector.walk(in.Root)
 
 	return collector.reads, collector.writes
@@ -102,6 +104,8 @@ type pythonCollector struct {
 	imports          map[string]string
 	assigned         map[string]int
 	changesDirectory bool
+	// bindings maps a variable to the expression that a script assigns to it.
+	bindings map[string]*tree_sitter.Node
 }
 
 // walk descends a node and its children, classifying each call it meets. It is a
@@ -115,6 +119,7 @@ func (collector *pythonCollector) walk(node *tree_sitter.Node) {
 	if node.Kind() == nodeCall {
 		collector.classifyCall(node)
 		collector.classifyDelete(node)
+		collector.classifyImportedChild(node)
 	}
 
 	for index := range node.ChildCount() {

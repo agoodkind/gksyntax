@@ -272,6 +272,7 @@ func init() {
 		nodeIdentifier:             (*pythonCollector).variableText,
 		nodeSubscript:              (*pythonCollector).argumentText,
 		nodeCall:                   (*pythonCollector).callText,
+		nodeAttribute:              (*pythonCollector).parentText,
 		"binary_operator":          (*pythonCollector).dividedText,
 		"parenthesized_expression": (*pythonCollector).parenthesizedText,
 	}
@@ -283,8 +284,15 @@ func (collector *pythonCollector) variableText(
 	nesting int,
 ) (string, bool) {
 	name := node.Utf8Text(collector.in.Source)
+	if name == pythonOwnPath && collector.in.ScriptPath != "" {
+		return collector.in.ScriptPath, true
+	}
 
 	bound, found := collector.pathVars[name]
+	if collector.in.ScriptPath != "" {
+		bound, found = collector.bindings[name]
+	}
+
 	if !found || collector.assigned[name] != 1 {
 		return "", false
 	}
@@ -293,7 +301,14 @@ func (collector *pythonCollector) variableText(
 }
 
 // argumentText reads one entry of sys.argv.
-func (collector *pythonCollector) argumentText(node *tree_sitter.Node, _ int) (string, bool) {
+func (collector *pythonCollector) argumentText(
+	node *tree_sitter.Node,
+	nesting int,
+) (string, bool) {
+	if text, found := collector.ancestorText(node, nesting); found {
+		return text, true
+	}
+
 	paths := collector.resolvePathArg(node)
 	if len(paths) != 1 {
 		return "", false
@@ -337,7 +352,7 @@ func (collector *pythonCollector) callText(call *tree_sitter.Node, nesting int) 
 	joins := name == pythonPathJoin || name == "str" || name == pythonExpandUser ||
 		function != nil && isPathConstructor(function, collector.in.Source)
 	if !joins {
-		return "", false
+		return collector.samePathText(call, nesting)
 	}
 
 	return collector.joinedText(arguments, nesting)
@@ -410,7 +425,13 @@ func absolutePaths(paths []string) []string {
 // commandDeletes parses a child command that contains a value the reads and
 // writes analysis does not accept, and records only its deletes.
 func (collector *pythonCollector) commandDeletes(commandLine string, arguments *tree_sitter.Node) {
-	if collector.in.Depth <= 1 || collector.in.ReportDelete == nil || commandLine == "" {
+	if collector.in.Depth <= 1 || collector.in.ReportDelete == nil {
+		return
+	}
+
+	if commandLine == "" {
+		collector.in.ReportChild(nil)
+
 		return
 	}
 
@@ -436,6 +457,8 @@ func (collector *pythonCollector) commandDeletes(commandLine string, arguments *
 		collector.in.Resolver,
 		collector.in.Visited,
 	)
+	collector.in.ReportChild(child)
+
 	for _, target := range child.deletes {
 		collector.in.ReportDelete(target)
 	}
@@ -457,14 +480,28 @@ func (collector *pythonCollector) subprocessLine(arguments *tree_sitter.Node) st
 
 	for index := range list.NamedChildCount() {
 		text, found := collector.pathText(list.NamedChild(index), 0)
-		if found {
+
+		switch {
+		case index == 0 && collector.runsItself(list.NamedChild(index)):
+			words = append(words, pythonArgv0)
+		case found && index == 0 && plainProgram(text):
+			words = append(words, text)
+		case found:
 			words = append(words, "'"+strings.ReplaceAll(text, "'", `'\''`)+"'")
-		} else {
+		default:
 			words = append(words, unknownShellValue)
 		}
 	}
 
 	return strings.Join(words, " ")
+}
+
+// plainProgram reports a program name that the shell reads without quotes.
+func plainProgram(text string) bool {
+	return text != "" && strings.Trim(
+		text,
+		"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._/-",
+	) == ""
 }
 
 func positionalArgs(arguments *tree_sitter.Node) []*tree_sitter.Node {

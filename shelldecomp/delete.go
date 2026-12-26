@@ -60,9 +60,11 @@ func (decomposition *Decomposition) addDeletes(targets []DeleteTarget) {
 // deleteCall is one command after its wrappers, with the facts that decide how
 // its operands become targets.
 type deleteCall struct {
-	argv0 string
-	args  []shellWord
-	scope *scope
+	// program is the first word of the command.
+	program shellWord
+	argv0   string
+	args    []shellWord
+	scope   *scope
 	// input contains the paths that find or xargs adds to the command. The
 	// placeholder marks where the command uses them.
 	input       []DeleteTarget
@@ -95,8 +97,10 @@ func (walk *walker) collectDeletes(node *tree_sitter.Node, currentScope *scope) 
 		words = shellWords(body.Utf8Text(walk.source), currentScope, body.StartByte())
 	}
 
+	walk.collectScripts(node, words, currentScope)
 	walk.result.addDeletes(
 		deleteTargets(deleteCall{
+			program:     literalWord(""),
 			argv0:       "",
 			args:        words,
 			scope:       currentScope,
@@ -122,6 +126,8 @@ func (walk *walker) collectNestedDeletes(
 	if parsed == nil {
 		return
 	}
+
+	walk.collectNestedScripts(embedding, parsed)
 
 	targets := slices.Clone(parsed.deletes)
 	if embedding.AsCommand && !embedding.Remote {
@@ -155,13 +161,26 @@ func remoteTarget(target DeleteTarget) DeleteTarget {
 // deleteTargets removes the wrappers from a command and reads the targets of
 // the program that remains.
 func deleteTargets(call deleteCall) []DeleteTarget {
+	call, known := call.unwrapped()
+
+	extract, found := deleteExtractors[call.argv0]
+	if !known || !found {
+		return nil
+	}
+
+	return extract(call)
+}
+
+// unwrapped returns the command that remains after its wrappers. It reports
+// false when the program depends on a runtime value.
+func (call deleteCall) unwrapped() (deleteCall, bool) {
 	for len(call.args) > 0 {
-		name := call.args[0]
-		if name.unknown {
-			return nil
+		call.program = call.args[0]
+		if call.program.unknown {
+			return call, false
 		}
 
-		call.argv0 = baseName(name.value)
+		call.argv0 = baseName(call.program.value)
 		call.args = call.args[1:]
 
 		wrapper, wrapped := commandWrappers[call.argv0]
@@ -172,12 +191,7 @@ func deleteTargets(call deleteCall) []DeleteTarget {
 		call = wrapper.unwrap(call)
 	}
 
-	extract, found := deleteExtractors[call.argv0]
-	if !found {
-		return nil
-	}
-
-	return extract(call)
+	return call, true
 }
 
 // target resolves one word into a delete target.
@@ -311,6 +325,7 @@ func findTargets(call deleteCall) []DeleteTarget {
 		targets = append(
 			targets,
 			deleteTargets(deleteCall{
+				program:     literalWord(""),
 				argv0:       "",
 				args:        expression[index+1 : end],
 				scope:       call.scope,

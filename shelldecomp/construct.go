@@ -58,10 +58,12 @@ type Construct struct {
 //   - "rm -rf \"$WT\"" returns uses with the name WT.
 //   - "eval \"$CMD\"" returns uses, embedded_shell, and unresolved.
 func Constructs(command string) []Construct {
-	return constructsAt(command, DefaultMaxDepth)
+	return constructsWith(command, DefaultMaxDepth, shellReaders)
 }
 
-func constructsAt(command string, depth int) []Construct {
+// constructsWith parses the command with each reader. When two readers disagree
+// about it, the result is uncertain.
+func constructsWith(command string, depth int, readers []shellReader) []Construct {
 	if strings.TrimSpace(command) == "" {
 		return nil
 	}
@@ -73,7 +75,7 @@ func constructsAt(command string, depth int) []Construct {
 
 	var result []Construct
 
-	for index, reader := range shellReaders {
+	for index, reader := range readers {
 		found, ok := readerConstructs(command, reader)
 		if !ok || index > 0 && !slices.Equal(found, result) {
 			return uncertain
@@ -106,7 +108,7 @@ func constructsAt(command string, depth int) []Construct {
 			continue
 		}
 
-		result = append(result, constructsAt(region.Text, depth-1)...)
+		result = append(result, constructsWith(region.Text, depth-1, readers)...)
 	}
 
 	return result

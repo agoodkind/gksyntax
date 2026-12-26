@@ -198,6 +198,9 @@ func (builder *wordBuilder) parts(parts []syntax.WordPart, quoted bool) {
 			builder.parts(typed.Parts, true)
 		case *syntax.ParamExp:
 			builder.variable(typed, quoted)
+		case *syntax.CmdSubst:
+			value, known := builder.commandPath(typed.Stmts)
+			builder.expansion(value, known, quoted)
 		case *syntax.ExtGlob:
 			// The exact matches do not matter. An extended glob can match any name.
 			builder.value.WriteString("*")
@@ -264,10 +267,17 @@ func (builder *wordBuilder) singleQuoted(part *syntax.SglQuoted) {
 // with spaces or glob characters can become several words and is unknown.
 func (builder *wordBuilder) variable(part *syntax.ParamExp, quoted bool) {
 	value, known := "", false
-	if simpleExpansion(part) {
+	if own, found := builder.ownPath(part); found {
+		value, known = own, true
+	} else if simpleExpansion(part) {
 		value, known = builder.scope.variableAt(part.Param.Value, builder.offset)
 	}
 
+	builder.expansion(value, known, quoted)
+}
+
+// expansion adds the result of a variable or a command substitution.
+func (builder *wordBuilder) expansion(value string, known bool, quoted bool) {
 	if !known || value == "" || !quoted && !safeUnquotedExpansionValue(value) {
 		builder.unknown = true
 
@@ -302,6 +312,10 @@ func (currentScope *scope) variableAt(name string, offset uint) (string, bool) {
 		}
 
 		return *assignment.expanded, true
+	}
+
+	if value, found := currentScope.script.parameter(name, offset); found {
+		return value, true
 	}
 
 	if currentScope.changes.hides(name, 0, offset) {

@@ -22,6 +22,8 @@ type scope struct {
 	assignments map[string]assignmentValue
 	// changes contains the statements that set a variable to an unknown value.
 	changes *variableChanges
+	// script contains the path and arguments of a script file.
+	script *scriptContext
 }
 
 // newScope returns a scope rooted at baseCwd with the given home directory for
@@ -33,6 +35,7 @@ func newScope(baseCwd string, homeDir string, id int) scope {
 		homeDir:     homeDir,
 		assignments: make(map[string]assignmentValue),
 		changes:     nil,
+		script:      nil,
 	}
 }
 
@@ -45,6 +48,7 @@ func (currentScope *scope) child(id int) scope {
 		homeDir:     currentScope.homeDir,
 		assignments: cloneAssignments(currentScope.assignments),
 		changes:     currentScope.changes,
+		script:      currentScope.script,
 	}
 }
 
