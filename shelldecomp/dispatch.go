@@ -143,6 +143,7 @@ func (walk *walker) parseEmbedding(embedding Embedding, currentScope *scope) *De
 		walk.homeDir,
 		walk.resolver,
 		walk.visited,
+		"",
 	)
 }
 
@@ -171,6 +172,8 @@ func (walk *walker) analyzeGrammarlessEmbedding(
 		Visited:      walk.visited,
 		Depth:        walk.depth - 1,
 		ReportDelete: nil,
+		ReportChild:  nil,
+		ScriptPath:   "",
 	})
 	for index := range writes {
 		writes[index].Origin = WriteOriginAnalysis
@@ -184,6 +187,7 @@ func (walk *walker) analyzeGrammarlessEmbedding(
 		writes:        writes,
 		deletes:       nil,
 		nestedDeletes: nil,
+		programs:      programFacts{runs: nil, nestedRuns: nil, children: nil, unknownChild: false},
 		embedded:      nil,
 		cwdSpans:      nil,
 		opaque:        false,

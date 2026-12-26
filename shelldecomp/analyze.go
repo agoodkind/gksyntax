@@ -24,6 +24,11 @@ type AnalyzerInput struct {
 	Depth    int
 	// ReportDelete records a file that the program deletes. It can be nil.
 	ReportDelete func(DeleteTarget)
+	// ReportChild records a command line that the program starts. A nil value
+	// means that the command depends on a runtime value.
+	ReportChild func(*Decomposition)
+	// ScriptPath is the path of the program file. It is empty for inline code.
+	ScriptPath string
 }
 
 // ReadAnalyzer inspects a foreign program's tree and returns the files it reads

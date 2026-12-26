@@ -397,6 +397,7 @@ func parseForeign(
 	homeDir string,
 	resolver FileResolver,
 	visited *visitedSet,
+	scriptPath string,
 ) *Decomposition {
 	if depth <= 0 {
 		return opaqueDecomposition(source, lang)
@@ -427,6 +428,7 @@ func parseForeign(
 		writes:        nil,
 		deletes:       nil,
 		nestedDeletes: nil,
+		programs:      programFacts{runs: nil, nestedRuns: nil, children: nil, unknownChild: false},
 		embedded:      nil,
 		cwdSpans:      nil,
 		opaque:        false,
@@ -444,6 +446,8 @@ func parseForeign(
 			ReportDelete: func(target DeleteTarget) {
 				result.addDeletes([]DeleteTarget{target})
 			},
+			ReportChild: result.addChild,
+			ScriptPath:  scriptPath,
 		}
 
 		result.reads, result.writes = analyzer(input)

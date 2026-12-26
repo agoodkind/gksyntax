@@ -26,6 +26,7 @@ type Decomposition struct {
 	deletes  []DeleteTarget
 	// nestedDeletes contains the deletes that come from embedded code.
 	nestedDeletes []DeleteTarget
+	programs      programFacts
 	embedded      []EmbeddedRegion
 	cwdSpans      []cwdSpan
 	opaque        bool
@@ -80,6 +81,17 @@ func parseShellOpts(
 	resolver FileResolver,
 	visited *visitedSet,
 ) *Decomposition {
+	return parseShellIn(source, newScope(baseCwd, homeDir, 0), depth, resolver, visited)
+}
+
+// parseShellIn parses shell text that starts in a scope.
+func parseShellIn(
+	source []byte,
+	currentScope scope,
+	depth int,
+	resolver FileResolver,
+	visited *visitedSet,
+) *Decomposition {
 	result := &Decomposition{
 		source:        source,
 		lang:          LangShell,
@@ -89,6 +101,7 @@ func parseShellOpts(
 		writes:        nil,
 		deletes:       nil,
 		nestedDeletes: nil,
+		programs:      programFacts{runs: nil, nestedRuns: nil, children: nil, unknownChild: false},
 		embedded:      nil,
 		cwdSpans:      nil,
 		opaque:        false,
@@ -120,12 +133,12 @@ func parseShellOpts(
 		return opaqueDecomposition(source, LangShell)
 	}
 
-	currentScope := newScope(baseCwd, homeDir, 0)
 	currentScope.changes = findVariableChanges(root, source)
+	currentScope.script.inspect(root, source)
 	result.recordCwd(0, currentScope.cwd)
 	walk := &walker{
 		source:      source,
-		homeDir:     homeDir,
+		homeDir:     currentScope.homeDir,
 		depth:       depth,
 		result:      result,
 		resolver:    resolver,
@@ -173,6 +186,7 @@ func opaqueDecomposition(source []byte, lang Lang) *Decomposition {
 		writes:        nil,
 		deletes:       nil,
 		nestedDeletes: nil,
+		programs:      programFacts{runs: nil, nestedRuns: nil, children: nil, unknownChild: false},
 		embedded:      nil,
 		cwdSpans:      nil,
 		opaque:        true,
