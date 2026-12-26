@@ -1,0 +1,13 @@
+Remove an #undef that cancels the symbol prefix from names.h.
+
+diff --git a/general.c b/general.c
+--- a/general.c
++++ b/general.c
+@@ -146,7 +146,6 @@ get_posix_options (char *bitmap)
+   return bitmap;
+ }
+
+-#undef save_posix_options
+ void
+ save_posix_options (void)
+ {

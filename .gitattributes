@@ -1,2 +1,4 @@
-# Exclude grammar sources copied from other projects from GitHub language statistics.
+# Exclude sources copied from other projects from GitHub language statistics.
 treesitter/grammars/*/src/** linguist-vendored
+shellparser/*/src/** linguist-vendored -whitespace
+shellparser/bash/patches/*.patch -whitespace
