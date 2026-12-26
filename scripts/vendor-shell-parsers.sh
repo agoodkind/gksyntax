@@ -77,6 +77,9 @@ prepare_bash() {
             --disable-history --disable-job-control --disable-net-redirections \
             --disable-progcomp
         logged make pathnames.h version.h syntax.c signames.h builtins/builtext.h
+        # GCC 13 and earlier do not have the C23 header stdckdint.h. Use the
+        # copy from Bash with every compiler.
+        cp include/stdckdint.in.h include/stdckdint.h
     )
 }
 

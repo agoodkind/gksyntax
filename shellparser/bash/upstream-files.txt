@@ -35,6 +35,7 @@ hashlib.h
 include/chartypes.h
 include/filecntl.h
 include/gettext.h
+include/intprops-internal.h
 include/maxpath.h
 include/memalloc.h
 include/ocache.h
@@ -46,6 +47,7 @@ include/shmbchar.h
 include/shmbutil.h
 include/stat-time.h
 include/stdc.h
+include/stdckdint.h
 include/typemax.h
 include/unlocked-io.h
 input.h
