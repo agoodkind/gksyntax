@@ -367,9 +367,6 @@ func (walk *walker) handleRedirect(node *tree_sitter.Node, command Command, curr
 var heredocLangByArgv0 = map[string]Lang{
 	"python":  LangPython,
 	"python3": LangPython,
-	"bash":    LangShell,
-	"sh":      LangShell,
-	"zsh":     LangShell,
 	"node":    LangJavaScript,
 	"ruby":    LangRuby,
 	"perl":    LangPerl,
@@ -378,6 +375,10 @@ var heredocLangByArgv0 = map[string]Lang{
 // heredocLang returns the language of a heredoc body for its consuming command,
 // or LangOpaque when the consumer does not interpret the body as code.
 func heredocLang(argv0 string) Lang {
+	if isShellInterpreter(argv0) {
+		return LangShell
+	}
+
 	lang, found := heredocLangByArgv0[argv0]
 	if !found {
 		return LangOpaque

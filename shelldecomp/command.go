@@ -99,14 +99,17 @@ type Assignment struct {
 // Lang names the embedded language, Parsed holds the recursive decomposition
 // when a grammar exists for that language and the depth budget allowed it (nil
 // otherwise), and NewScope reports whether the region runs in a fresh cwd scope
-// that does not leak back to the parent.
+// that does not leak back to the parent. Unresolved reports that the code
+// depends on a runtime value. An unresolved region has a nil Parsed, and Text
+// has the source text.
 type EmbeddedRegion struct {
-	Lang      Lang
-	StartByte uint
-	EndByte   uint
-	Text      string
-	Parsed    *Decomposition
-	NewScope  bool
+	Lang       Lang
+	StartByte  uint
+	EndByte    uint
+	Text       string
+	Parsed     *Decomposition
+	NewScope   bool
+	Unresolved bool
 }
 
 // commandKindByArgv0 maps a known program name to its CommandKind. An argv0
@@ -154,9 +157,6 @@ var commandKindByArgv0 = map[string]string{
 	"ruby":      CommandKindInterpreter,
 	"osascript": CommandKindInterpreter,
 	"sqlite3":   CommandKindInterpreter,
-	"bash":      CommandKindInterpreter,
-	"sh":        CommandKindInterpreter,
-	"zsh":       CommandKindInterpreter,
 	"awk":       CommandKindRead,
 	"gawk":      CommandKindRead,
 	"sed":       CommandKindRead,
@@ -182,6 +182,10 @@ var commandKindByArgv0 = map[string]string{
 // classifyArgv0 returns the CommandKind for a program name, or
 // CommandKindUnknown when the name is not in the table.
 func classifyArgv0(argv0 string) string {
+	if isShellInterpreter(argv0) {
+		return CommandKindInterpreter
+	}
+
 	kind, found := commandKindByArgv0[argv0]
 	if !found {
 		return CommandKindUnknown
