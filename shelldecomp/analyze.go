@@ -22,6 +22,8 @@ type AnalyzerInput struct {
 	Resolver FileResolver
 	Visited  *visitedSet
 	Depth    int
+	// ReportDelete records a file that the program deletes. It can be nil.
+	ReportDelete func(DeleteTarget)
 }
 
 // ReadAnalyzer inspects a foreign program's tree and returns the files it reads

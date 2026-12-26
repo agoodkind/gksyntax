@@ -81,7 +81,7 @@ var phpAlwaysReadFunctions = map[string]bool{
 // dropped rather than guessed, since a fabricated path would displace the
 // real read target the consumer's security gate depends on.
 func analyzePHP(in AnalyzerInput) ([]ReadTarget, []WriteTarget) {
-	collector := &phpCollector{in: in, scope: scope{cwd: in.Cwd, homeDir: in.Home}}
+	collector := &phpCollector{in: in, scope: newScope(in.Cwd, in.Home, 0)}
 	collector.walk(in.Root)
 
 	return collector.reads, collector.writes

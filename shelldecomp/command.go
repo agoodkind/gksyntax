@@ -115,41 +115,41 @@ type EmbeddedRegion struct {
 // commandKindByArgv0 maps a known program name to its CommandKind. An argv0
 // absent from this map classifies as CommandKindUnknown.
 var commandKindByArgv0 = map[string]string{
-	"cd":     CommandKindNav,
-	"pushd":  CommandKindNav,
-	"popd":   CommandKindNav,
-	"grep":   CommandKindSearch,
-	"egrep":  CommandKindSearch,
-	"fgrep":  CommandKindSearch,
-	"rg":     CommandKindSearch,
-	"ag":     CommandKindSearch,
-	"ack":    CommandKindSearch,
-	"cat":    CommandKindRead,
-	"less":   CommandKindRead,
-	"more":   CommandKindRead,
-	"head":   CommandKindRead,
-	"tail":   CommandKindRead,
-	"cut":    CommandKindRead,
-	"sort":   CommandKindRead,
-	"uniq":   CommandKindRead,
-	"wc":     CommandKindRead,
-	"nl":     CommandKindRead,
-	"find":   CommandKindRead,
-	"tee":    CommandKindWrite,
-	"dd":     CommandKindWrite,
-	"cp":     CommandKindWrite,
-	"mv":     CommandKindWrite,
-	"rm":     CommandKindWrite,
-	"touch":  CommandKindWrite,
-	"mkdir":  CommandKindWrite,
-	"patch":  CommandKindWrite,
-	"git":    CommandKindVCS,
-	"ssh":    CommandKindNetwork,
-	"scp":    CommandKindNetwork,
-	"rsync":  CommandKindNetwork,
-	"curl":   CommandKindNetwork,
-	"wget":   CommandKindNetwork,
-	"python": CommandKindInterpreter,
+	"cd":       CommandKindNav,
+	"pushd":    CommandKindNav,
+	"popd":     CommandKindNav,
+	"grep":     CommandKindSearch,
+	"egrep":    CommandKindSearch,
+	"fgrep":    CommandKindSearch,
+	"rg":       CommandKindSearch,
+	"ag":       CommandKindSearch,
+	"ack":      CommandKindSearch,
+	"cat":      CommandKindRead,
+	"less":     CommandKindRead,
+	"more":     CommandKindRead,
+	"head":     CommandKindRead,
+	"tail":     CommandKindRead,
+	"cut":      CommandKindRead,
+	"sort":     CommandKindRead,
+	"uniq":     CommandKindRead,
+	"wc":       CommandKindRead,
+	"nl":       CommandKindRead,
+	"find":     CommandKindRead,
+	"tee":      CommandKindWrite,
+	"dd":       CommandKindWrite,
+	"cp":       CommandKindWrite,
+	"mv":       CommandKindWrite,
+	"rm":       CommandKindWrite,
+	"touch":    CommandKindWrite,
+	"mkdir":    CommandKindWrite,
+	"patch":    CommandKindWrite,
+	gitProgram: CommandKindVCS,
+	"ssh":      CommandKindNetwork,
+	"scp":      CommandKindNetwork,
+	"rsync":    CommandKindNetwork,
+	"curl":     CommandKindNetwork,
+	"wget":     CommandKindNetwork,
+	"python":   CommandKindInterpreter,
 
 	"python3":   CommandKindInterpreter,
 	"perl":      CommandKindInterpreter,
@@ -170,8 +170,8 @@ var commandKindByArgv0 = map[string]string{
 	"npm":       CommandKindPkg,
 	"pip":       CommandKindPkg,
 	"pip3":      CommandKindPkg,
-	"env":       CommandKindWrapper,
-	"sudo":      CommandKindWrapper,
+	envProgram:  CommandKindWrapper,
+	sudoProgram: CommandKindWrapper,
 	"nice":      CommandKindWrapper,
 	"timeout":   CommandKindWrapper,
 	"xargs":     CommandKindWrapper,
@@ -272,7 +272,7 @@ func literalArgv0(nameNode *tree_sitter.Node, source []byte) string {
 // wrapper or no operands remain.
 func stripWrappers(argv0 string, args []rawArg) (string, []rawArg) {
 	for {
-		if argv0 == "env" {
+		if argv0 == envProgram {
 			next := dropEnvAssignments(args)
 			if next == nil {
 				return argv0, args
@@ -282,7 +282,7 @@ func stripWrappers(argv0 string, args []rawArg) (string, []rawArg) {
 			continue
 		}
 
-		if argv0 == "sudo" {
+		if argv0 == sudoProgram {
 			next := dropSudoFlags(args)
 			if next == nil {
 				return argv0, args
@@ -321,7 +321,7 @@ func dropSudoFlags(args []rawArg) []rawArg {
 			break
 		}
 
-		if token == "-u" || token == "--user" {
+		if token == "-u" || token == userOption {
 			index += 2
 			continue
 		}

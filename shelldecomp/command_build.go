@@ -15,10 +15,12 @@ func (walk *walker) walkCommand(node *tree_sitter.Node, currentScope *scope, fir
 	argv0, args := extractCommand(node, walk.source, currentScope)
 	command := walk.buildCommand(node, argv0, args, currentScope)
 
-	if command.Kind == CommandKindNav && command.Argv0 == "cd" {
-		currentScope.applyCd(command.Args)
+	if command.Kind == CommandKindNav {
+		currentScope.applyNavigation(command)
 		walk.recordCwd(node, currentScope)
 	}
+
+	walk.collectDeletes(node, currentScope)
 
 	walk.collectReadTargets(command, args, currentScope, firstStage)
 	walk.perlOperandReads(command, currentScope)
@@ -142,7 +144,7 @@ var valueFlagsByArgv0 = map[string]map[string]bool{
 		"-C":            true,
 		"-d":            true,
 		"--include":     true,
-		"--exclude":     true,
+		excludeOption:   true,
 		"--exclude-dir": true,
 		"--color":       true,
 	},
@@ -198,7 +200,7 @@ func (walk *walker) collectReadTargets(
 	}
 
 	argv0, sawGitGrep := readArgv0(command, args)
-	if command.Argv0 == "git" && !sawGitGrep {
+	if command.Argv0 == gitProgram && !sawGitGrep {
 		return
 	}
 
@@ -240,7 +242,7 @@ func readsFiles(command Command) bool {
 // subcommand is a grep. A git command is only a reader when its subcommand is
 // grep, and then it is labeled "git grep" so a consumer can choose to skip it.
 func readArgv0(command Command, args []rawArg) (string, bool) {
-	if command.Argv0 != "git" {
+	if command.Argv0 != gitProgram {
 		return command.Argv0, false
 	}
 

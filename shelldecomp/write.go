@@ -108,7 +108,7 @@ func (walk *walker) collectInlineWrites(command Command, args []rawArg, currentS
 		return
 	}
 
-	if argv0 == "git" {
+	if argv0 == gitProgram {
 		walk.gitApplyWrite(args, currentScope)
 	}
 }

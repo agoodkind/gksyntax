@@ -86,7 +86,7 @@ func (collector *awkCollector) addRead(node *tree_sitter.Node) {
 		return
 	}
 
-	scope := scope{cwd: collector.in.Cwd, homeDir: collector.in.Home}
+	scope := newScope(collector.in.Cwd, collector.in.Home, 0)
 	resolved := scope.resolvePath(value)
 	collector.reads = append(collector.reads, collector.readTarget(resolved, node))
 }
@@ -99,7 +99,7 @@ func (collector *awkCollector) addWrite(node *tree_sitter.Node) {
 		return
 	}
 
-	scope := scope{cwd: collector.in.Cwd, homeDir: collector.in.Home}
+	scope := newScope(collector.in.Cwd, collector.in.Home, 0)
 	resolved := scope.resolvePath(value)
 	collector.writes = append(collector.writes, collector.writeTarget(resolved, node))
 }

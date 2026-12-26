@@ -107,7 +107,7 @@ var jsWriteMethods = map[string]map[string]bool{
 func analyzeJavaScript(in AnalyzerInput) ([]ReadTarget, []WriteTarget) {
 	collector := &jsCollector{
 		in:       in,
-		scope:    scope{cwd: in.Cwd, homeDir: in.Home},
+		scope:    newScope(in.Cwd, in.Home, 0),
 		bindings: map[string]jsBinding{},
 	}
 	collector.buildBindings(in.Root)
@@ -219,7 +219,7 @@ func (collector *jsCollector) bindObjectPatternEntry(entry *tree_sitter.Node, mo
 		return
 	}
 
-	if valueNode.Kind() != "identifier" {
+	if valueNode.Kind() != nodeIdentifier {
 		return
 	}
 
@@ -239,7 +239,7 @@ func (collector *jsCollector) requireModuleName(node *tree_sitter.Node) (string,
 	}
 
 	function := node.ChildByFieldName("function")
-	if function == nil || function.Kind() != "identifier" ||
+	if function == nil || function.Kind() != nodeIdentifier ||
 		function.Utf8Text(collector.in.Source) != "require" {
 		return "", false
 	}
@@ -308,7 +308,7 @@ func (collector *jsCollector) bindImportDestructure(statement *tree_sitter.Node)
 // string re-export name) contributes nothing.
 func (collector *jsCollector) bindImportSpecifier(specifier *tree_sitter.Node, moduleName string) {
 	nameNode := specifier.ChildByFieldName("name")
-	if nameNode == nil || nameNode.Kind() != "identifier" {
+	if nameNode == nil || nameNode.Kind() != nodeIdentifier {
 		return
 	}
 
@@ -350,7 +350,7 @@ func (collector *jsCollector) classifyCall(node *tree_sitter.Node) {
 	}
 
 	arguments := node.ChildByFieldName("arguments")
-	if function.Kind() == "identifier" {
+	if function.Kind() == nodeIdentifier {
 		collector.classifyBoundCall(function.Utf8Text(collector.in.Source), arguments)
 		return
 	}
