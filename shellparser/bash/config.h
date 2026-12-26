@@ -15,6 +15,10 @@
 #undef __CHAR_UNSIGNED__
 #endif
 
+/* The generated Linux file comes from a C23 compiler, where bool is a keyword.
+   This package compiles as C17, and Bash then includes stdbool.h. */
+#undef HAVE_C_BOOL
+
 /* The parser does not convert character sets. Without this definition, a build
    does not need the iconv library. */
 #undef HAVE_ICONV
