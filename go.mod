@@ -27,4 +27,7 @@ require (
 	mvdan.cc/sh/v3 v3.15.0
 )
 
-require github.com/mattn/go-pointer v0.0.1 // indirect
+require (
+	github.com/mattn/go-pointer v0.0.1 // indirect
+	github.com/yuin/goldmark v1.8.8 // indirect
+)
